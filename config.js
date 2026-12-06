@@ -8,5 +8,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存'],
   // 画面に出す名前
-  APP_VERSION: '0.1.1 (読み取り専用)'
+  APP_VERSION: '0.2.0 (記録できます)'
 };
