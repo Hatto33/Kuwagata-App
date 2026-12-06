@@ -1,0 +1,640 @@
+/* クワガタ管理(読み取り専用 第1段階)
+ * - データは Apps Script の窓口(POST)から読む。シートは変更しない。
+ * - 窓口の URL と合言葉は、最初に一度だけ入力して、この端末に保存する。
+ */
+(function () {
+  'use strict';
+
+  var CFG = window.KUWAGATA_CONFIG || {};
+  var LS = { url: 'kw.url', key: 'kw.key', theme: 'kw.theme', cache: 'kw.cache' };
+
+  /* ---------- 保存 ---------- */
+  var store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 容量不足などは無視 */ } },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) { /* 無視 */ } }
+  };
+
+  /* ---------- 小道具 ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function str(v) { return v == null ? '' : String(v).trim(); }
+  function num(v) {
+    if (v === '' || v == null) return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  function pick(row, name) {
+    if (name in row) return row[name];
+    for (var k in row) { if (k.indexOf(name + '(') === 0) return row[k]; }
+    return '';
+  }
+  function parseDate(s) {
+    var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(str(s));
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  }
+  function daysSince(s) {
+    var d = parseDate(s);
+    if (!d) return null;
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    return Math.round((t - d) / 86400000);
+  }
+  function shortDate(s) {
+    var d = parseDate(s);
+    if (!d) return str(s) || '—';
+    var mm = ('0' + (d.getMonth() + 1)).slice(-2), dd = ('0' + d.getDate()).slice(-2);
+    return d.getFullYear() === new Date().getFullYear() ? mm + '/' + dd : String(d.getFullYear()).slice(-2) + '/' + mm + '/' + dd;
+  }
+  function g1(n) { return n == null ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
+  function link(path, id) { return '#/' + path + '/' + encodeURIComponent(id); }
+
+  var I = {
+    sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>',
+    moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg>',
+    refresh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg>',
+    back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--muted)"><path d="M9 5l7 7-7 7"/></svg>',
+    down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color:var(--muted)"><path d="M6 9l6 6 6-6"/></svg>',
+    home: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5V11Z"/></svg>',
+    list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+    temp: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 14.5V5a2 2 0 0 0-4 0v9.5a4 4 0 1 0 4 0Z"/></svg>',
+    user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5"/></svg>',
+    bug: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="14.5" rx="5" ry="6"/><path d="M9 8.5 6 3.5M15 8.5l3-5M7 13l-3 1M17 13l3 1M7.5 17.5 5 20M16.5 17.5 19 20"/></svg>',
+    branch: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="19" r="2.2"/><path d="M12 7.2v4.3M12 11.5H6.5a.5.5 0 0 0-.5.5v4.8M12 11.5h5.5a.5.5 0 0 1 .5.5v4.8"/></svg>',
+    egg: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3.6 0 6 5 6 9.5A6 6 0 0 1 12 19a6 6 0 0 1-6-6.5C6 8 8.4 3 12 3Z"/><path d="M9.5 13.5c.3 1.3 1.2 2.2 2.5 2.5"/></svg>'
+  };
+
+  /* ---------- テーマ ---------- */
+  function applyTheme() {
+    var mode = store.get(LS.theme) || 'auto';
+    var light = mode === 'light' ||
+      (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+    document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+  }
+  applyTheme();
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: light)');
+    if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+  }
+
+  /* ---------- データ ---------- */
+  var S = {
+    data: null,            // 整えたデータ
+    status: 'idle',        // idle | loading | ok | offline | error | nokey
+    updatedAt: null,       // 最終更新(Date)
+    fromCache: false,
+    loginError: '',
+    errorText: ''
+  };
+  var F = { tab: 'larva', place: '', sort: 'old', q: '', ended: false }; // 一覧の絞り込み
+
+  function prepare(d) {
+    var st = d.settings || {};
+    var spName = {};
+    (st.species || []).forEach(function (s) { spName[s.code] = s.name; });
+
+    var larvae = (d.larvae || []).map(function (r) {
+      return {
+        id: str(pick(r, 'ID')), sp: str(r['種']), line: str(r['ライン']), setId: str(r['セットID']),
+        split: str(r['割出日']), pm: num(r['親♂ mm']), pf: num(r['親♀ mm']), gen: str(r['累代']),
+        place: str(r['現在の場所']), state: str(r['状態']), bottle: str(pick(r, '現在のボトル')),
+        weight: num(pick(r, '最新体重 g')), lastEx: str(pick(r, '最終交換日')),
+        eclosion: str(r['羽化日']), sex: str(r['性別']), esize: num(r['羽化サイズ mm']), note: str(r['備考'])
+      };
+    }).filter(function (l) { return l.id; });
+
+    var ex = {};
+    (d.exchanges || []).forEach(function (r) {
+      var id = str(r['幼虫ID']);
+      if (!id) return;
+      (ex[id] = ex[id] || []).push({
+        date: str(r['日付']), n: num(r['回(0=割出時)']), medium: str(r['菌糸']), cc: num(r['容量 cc']),
+        weight: num(r['体重 g']), place: str(r['場所']), note: str(r['備考'])
+      });
+    });
+    Object.keys(ex).forEach(function (k) {
+      ex[k].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.n || 0) - (b.n || 0); });
+    });
+
+    larvae.forEach(function (l) {
+      var rows = ex[l.id] || [];
+      var withExchange = rows.filter(function (x) { return (x.n || 0) >= 1; });
+      var last = l.lastEx || (withExchange.length ? withExchange[withExchange.length - 1].date : '') || l.split;
+      l.refDate = last;
+      l.days = daysSince(last);
+      if (l.weight == null) {
+        for (var i = rows.length - 1; i >= 0; i--) { if (rows[i].weight != null) { l.weight = rows[i].weight; break; } }
+      }
+    });
+
+    var adults = (d.adults || []).map(function (r) {
+      return {
+        id: str(pick(r, '親ID')), sp: str(r['種']), sex: str(r['性別']), line: str(r['血統コード']),
+        source: str(r['入手元']), got: str(r['入手日']), size: num(r['サイズ mm']), gen: str(r['累代']),
+        state: str(r['状態']), note: str(r['備考']), from: str(r['元の幼虫ID'])
+      };
+    }).filter(function (a) { return a.id; });
+
+    var sets = (d.sets || []).map(function (r) {
+      return {
+        id: str(pick(r, 'セットID')), sp: str(r['種']), m: str(r['♂親ID']), f: str(r['♀親ID']),
+        lineIdea: str(pick(r, 'ライン案')), setDate: str(r['セット日']), split: str(r['割出日']),
+        count: num(r['幼虫数']), note: str(r['備考'])
+      };
+    }).filter(function (s) { return s.id; });
+
+    var lines = (d.lines || []).map(function (r) {
+      return { code: str(r['ライン記号']), sp: str(r['種']), desc: str(r['内容']), note: str(r['備考']) };
+    }).filter(function (l) { return l.code; });
+
+    return { raw: st, spName: spName, larvae: larvae, ex: ex, adults: adults, sets: sets, lines: lines,
+      alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
+      places: st.places || [], generatedAt: d.generatedAt || '' };
+  }
+
+  function spLabel(code) { return (S.data && S.data.spName[code]) || code || '—'; }
+
+  // 前回の交換日(なければ割出日)から、設定した月数がたったか(暦の月で数える)
+  function isDue(l) {
+    var d = parseDate(l.refDate);
+    if (!d) return false;
+    var due = new Date(d.getFullYear(), d.getMonth() + (CFG.EXCHANGE_ALERT_MONTHS || 3), d.getDate());
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    return t >= due;
+  }
+
+  function isActiveLarva(l) { return (CFG.ACTIVE_LARVA_STATES || []).indexOf(l.state) >= 0; }
+
+  function load() {
+    var url = store.get(LS.url), key = store.get(LS.key);
+    if (!url || !key) { S.status = 'nokey'; render(); return Promise.resolve(); }
+    S.status = S.data ? S.status : 'loading';
+    render();
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: key, action: 'read' })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) {
+        if (d && d.error === 'unauthorized') {
+          store.del(LS.key); store.del(LS.cache);
+          S.data = null; S.status = 'nokey'; S.loginError = '合言葉が違います。もう一度入れてください。';
+        } else {
+          S.status = S.data ? 'offline' : 'error'; S.errorText = '窓口がエラーを返しました。';
+        }
+        return;
+      }
+      S.data = prepare(d); S.updatedAt = new Date(); S.status = 'ok'; S.fromCache = false;
+      store.set(LS.cache, JSON.stringify({ t: Date.now(), d: d }));
+    }).catch(function () {
+      S.status = S.data ? 'offline' : 'error';
+      S.errorText = '読み込めませんでした。電波のある所でもう一度試してください。';
+    }).then(render);
+  }
+
+  function loadCache() {
+    var raw = store.get(LS.cache);
+    if (!raw) return;
+    try {
+      var c = JSON.parse(raw);
+      S.data = prepare(c.d); S.updatedAt = new Date(c.t); S.fromCache = true; S.status = 'offline';
+    } catch (e) { store.del(LS.cache); }
+  }
+
+  /* ---------- 共通の部品 ---------- */
+  function nav(active) {
+    function a(path, label, icon, key) {
+      return '<a href="#/' + path + '"' + (active === key ? ' aria-current="page"' : '') + '>' + icon + label + '</a>';
+    }
+    return '<nav class="nav" aria-label="メニュー"><div class="nav-inner">' +
+      a('', 'ホーム', I.home, 'home') + a('list', '一覧', I.list, 'list') +
+      a('temp', '温度', I.temp, 'temp') + a('settings', '設定', I.user, 'settings') +
+      '</div></nav>';
+  }
+  function notice() {
+    if (S.status === 'offline' && S.data) {
+      return '<p class="small muted">' + (S.fromCache ? '保存してあるデータを表示しています' : '読み込めなかったので、前回のデータを表示しています') +
+        '(最終更新 ' + esc(fmtTime(S.updatedAt)) + ')</p>';
+    }
+    return '';
+  }
+  function fmtTime(d) {
+    if (!d) return '—';
+    var p = function (n) { return ('0' + n).slice(-2); };
+    return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function refreshBtn() {
+    return '<button class="icon-btn" data-act="refresh" aria-label="読み込み直す">' + I.refresh + '</button>';
+  }
+  function backBar(href, label) {
+    return '<div class="topbar"><a class="back" href="' + href + '" aria-label="戻る">' + I.back + '</a><span class="crumb">' + esc(label) + '</span></div>';
+  }
+  function kv(pairs) {
+    return '<div class="kv">' + pairs.filter(Boolean).map(function (p) {
+      return '<div' + (p[2] ? ' class="full"' : '') + '><div class="k">' + esc(p[0]) + '</div><div class="v">' + (p[3] ? (p[1] || '—') : esc(p[1] || '—')) + '</div></div>';
+    }).join('') + '</div>';
+  }
+
+  /* ---------- 画面: 初回の接続 ---------- */
+  function viewLogin() {
+    var url = store.get(LS.url) || '';
+    return '<main class="screen no-nav">' +
+      '<div class="head"><div><span class="sub">はじめに</span><h1>接続</h1></div></div>' +
+      '<p class="muted">スプレッドシートにつなぎます。窓口の URL と合言葉は、この iPhone にだけ保存されます。</p>' +
+      (S.loginError ? '<p class="error" role="alert">' + esc(S.loginError) + '</p>' : '') +
+      '<form class="form" data-form="login" autocomplete="off">' +
+      '<label>窓口の URL(「/exec」で終わる)<input name="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(url) + '" required></label>' +
+      '<label>合言葉<input name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" required></label>' +
+      '<button class="btn primary block" type="submit">接続する</button>' +
+      '</form></main>';
+  }
+
+  /* ---------- 画面: ホーム ---------- */
+  function tempTiles(compact) {
+    var th = (S.data && S.data.alerts.thresholds) || [];
+    var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー'];
+    return '<div class="temp-grid">' + names.map(function (n) {
+      return '<div class="temp-tile"><span class="name">' + esc(n) + '</span><span class="val">—<small>°C</small></span>' +
+        (compact ? '' : '<span class="small muted">未接続</span>') + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function viewHome() {
+    var D = S.data;
+    var act = D.larvae.filter(isActiveLarva);
+    var adultsOk = D.adults.filter(function (a) { return (CFG.ACTIVE_ADULT_STATES || []).indexOf(a.state) >= 0; });
+    var months = CFG.EXCHANGE_ALERT_MONTHS || 3;
+    var due = act.filter(isDue);
+    var oldest = act.filter(function (l) { return l.days != null; }).sort(function (a, b) { return b.days - a.days; })[0];
+
+    var dueByLine = {};
+    due.forEach(function (l) { dueByLine[l.line || '—'] = (dueByLine[l.line || '—'] || 0) + 1; });
+    var dueText = Object.keys(dueByLine).map(function (k) { return k + ' ' + dueByLine[k] + '頭'; }).join(' · ');
+
+    var dueCard = due.length
+      ? '<a class="card accent row-link" href="#/list"><div><div class="small muted">次の交換目安</div><div style="font-weight:700">' + esc(dueText) +
+        ' <span class="muted" style="font-weight:400">· 前回から ' + months + ' か月以上</span></div></div><span style="display:flex;align-items:center;gap:6px"><span class="badge teal">要判断</span>' + I.chev + '</span></a>'
+      : '<a class="card row-link" href="#/list"><div><div class="small muted">次の交換目安</div><div style="font-weight:700">目安に達した個体はありません' +
+        (oldest ? ' <span class="muted" style="font-weight:400">· 最長 ' + oldest.days + ' 日</span>' : '') + '</div></div>' + I.chev + '</a>';
+
+    var now = new Date();
+    var dateText = (now.getMonth() + 1) + '月' + now.getDate() + '日 ' + '日月火水木金土'.charAt(now.getDay()) + '曜';
+
+    var lineSample = D.lines.slice(0, 3).map(function (l) { return l.code; }).join(' · ') + (D.lines.length > 3 ? ' ほか' : '');
+    var lastSet = D.sets.length ? D.sets[D.sets.length - 1].id : '—';
+
+    return '<main class="screen">' +
+      '<div class="head"><div><span class="sub">' + esc(dateText) + ' · センサー未接続</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
+      notice() +
+      '<div><div class="section-title"><b>いまの温度</b><span class="small muted">センサー接続後に表示</span></div>' + tempTiles(true) + '</div>' +
+      dueCard +
+      '<div class="tiles">' +
+      '<a class="tile wide" href="#/list"><div class="top"><span class="ico">' + I.bug + '</span><span class="num">' + (act.length + adultsOk.length) + '</span></div><div><div class="label">個体</div><div class="small muted">成虫 ' + adultsOk.length + ' · 幼虫 ' + act.length + '</div></div></a>' +
+      '<a class="tile" href="#/list"><div class="top"><span class="ico">' + I.branch + '</span><span class="num">' + D.lines.length + '</span></div><div><div class="label">ライン</div><div class="small muted">' + esc(lineSample || '—') + '</div></div></a>' +
+      '<a class="tile" href="#/list" data-act="tab" data-v="set"><div class="top"><span class="ico">' + I.egg + '</span><span class="num">' + D.sets.length + '</span></div><div><div class="label">産卵</div><div class="small muted">最新 ' + esc(lastSet) + '</div></div></a>' +
+      '</div>' +
+      '</main>' + nav('home');
+  }
+
+  /* ---------- 画面: 一覧 ---------- */
+  function filteredLarvae() {
+    var D = S.data, q = F.q.toLowerCase();
+    var rows = D.larvae.filter(function (l) {
+      if (!F.ended && !isActiveLarva(l)) return false;
+      if (F.place && l.place !== F.place) return false;
+      if (q && (l.id + ' ' + l.line + ' ' + l.note + ' ' + l.place).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    if (F.sort === 'id') rows.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+    else if (F.sort === 'weight') rows.sort(function (a, b) { return (b.weight || -1) - (a.weight || -1); });
+    else rows.sort(function (a, b) { return (b.days == null ? -1 : b.days) - (a.days == null ? -1 : a.days); });
+    return rows;
+  }
+
+  function larvaRow(l) {
+    var due = isActiveLarva(l) && isDue(l);
+    var meta = [l.bottle, l.place, l.refDate ? '前回 ' + shortDate(l.refDate) + (l.days != null ? ' (' + l.days + '日)' : '') : ''].filter(Boolean).join(' · ');
+    return '<a class="item" href="' + link('larva', l.id) + '"><div class="main"><span class="id">' + esc(l.id) + '</span><span class="meta">' + esc(meta || l.state) + '</span></div>' +
+      '<div class="side"><span class="big">' + (l.weight != null ? g1(l.weight) + ' g' : '—') + '</span>' +
+      (due ? '<span class="badge">交換目安</span>' : (isActiveLarva(l) ? '' : '<span class="badge teal">' + esc(l.state) + '</span>')) + '</div></a>';
+  }
+  function adultRow(a) {
+    var meta = [spLabel(a.sp), a.gen, a.source].filter(Boolean).join(' · ');
+    return '<a class="item" href="' + link('adult', a.id) + '"><div class="main"><span class="id">' + esc(a.id) + '</span><span class="meta">' + esc(meta) + '</span></div>' +
+      '<div class="side"><span class="big">' + (a.size != null ? g1(a.size) + ' mm' : '—') + '</span>' + (a.state && a.state !== '生存' ? '<span class="badge teal">' + esc(a.state) + '</span>' : '') + '</div></a>';
+  }
+  function setRow(s) {
+    var meta = [s.m + ' × ' + s.f, s.lineIdea ? 'ライン案 ' + s.lineIdea : '', s.setDate ? 'セット ' + shortDate(s.setDate) : ''].filter(Boolean).join(' · ');
+    return '<a class="item" href="' + link('set', s.id) + '"><div class="main"><span class="id">' + esc(s.id) + '</span><span class="meta">' + esc(meta) + '</span></div>' +
+      '<div class="side"><span class="big">' + (s.count != null ? s.count + '頭' : '—') + '</span></div></a>';
+  }
+
+  function listResults() {
+    var D = S.data, q = F.q.toLowerCase(), rows;
+    if (F.tab === 'adult') {
+      rows = D.adults.filter(function (a) { return !q || (a.id + ' ' + a.line + ' ' + a.note).toLowerCase().indexOf(q) >= 0; })
+        .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+      return rows.length ? '<div class="list">' + rows.map(adultRow).join('') + '</div>' : '<p class="empty">該当する成虫はありません。</p>';
+    }
+    if (F.tab === 'set') {
+      rows = D.sets.filter(function (s) { return !q || (s.id + ' ' + s.lineIdea + ' ' + s.m + ' ' + s.f + ' ' + s.note).toLowerCase().indexOf(q) >= 0; })
+        .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+      return rows.length ? '<div class="list">' + rows.map(setRow).join('') + '</div>' : '<p class="empty">該当する産卵セットはありません。</p>';
+    }
+    rows = filteredLarvae();
+    return '<p class="small muted" style="margin-bottom:8px">' + rows.length + ' 頭</p>' +
+      (rows.length ? '<div class="list">' + rows.map(larvaRow).join('') + '</div>' : '<p class="empty">該当する幼虫はいません。</p>');
+  }
+
+  function viewList() {
+    var D = S.data;
+    var counts = {};
+    D.larvae.forEach(function (l) { if (F.ended || isActiveLarva(l)) counts[l.place] = (counts[l.place] || 0) + 1; });
+    var total = Object.keys(counts).reduce(function (s, k) { return s + counts[k]; }, 0);
+    var tabBtn = function (v, label) { return '<button data-act="tab" data-v="' + v + '" aria-pressed="' + (F.tab === v) + '">' + label + '</button>'; };
+    var pills = '';
+    if (F.tab === 'larva') {
+      var places = D.places.slice();
+      Object.keys(counts).forEach(function (p) { if (p && places.indexOf(p) < 0) places.push(p); });
+      pills = '<div class="pills" role="group" aria-label="置き場所で絞り込み">' +
+        '<button class="pill" data-act="place" data-v="" aria-pressed="' + (!F.place) + '">すべて<span class="n">' + total + '</span></button>' +
+        places.filter(function (p) { return counts[p]; }).map(function (p) {
+          return '<button class="pill" data-act="place" data-v="' + esc(p) + '" aria-pressed="' + (F.place === p) + '">' + esc(p) + '<span class="n">' + counts[p] + '</span></button>';
+        }).join('') + '</div>';
+    }
+    var tools = '<div class="tools"><input class="field" type="search" data-input="q" placeholder="IDやラインで探す" value="' + esc(F.q) + '" aria-label="検索" autocapitalize="off">' +
+      (F.tab === 'larva'
+        ? '<select class="field" data-change="sort" aria-label="並べ替え" style="flex:0 0 auto;width:auto"><option value="old"' + (F.sort === 'old' ? ' selected' : '') + '>前回交換が古い順</option><option value="id"' + (F.sort === 'id' ? ' selected' : '') + '>ID順</option><option value="weight"' + (F.sort === 'weight' ? ' selected' : '') + '>体重が重い順</option></select>'
+        : '') + '</div>' +
+      (F.tab === 'larva' ? '<button class="pill" data-act="ended" aria-pressed="' + F.ended + '" style="align-self:flex-start">死亡・羽化・譲渡も表示</button>' : '');
+
+    return '<main class="screen">' +
+      '<div class="head"><div><h1>一覧</h1><span class="sub">幼虫 ' + D.larvae.filter(isActiveLarva).length + ' / 成虫 ' + D.adults.length + ' / 産卵セット ' + D.sets.length + '</span></div>' + refreshBtn() + '</div>' +
+      notice() +
+      '<div class="seg" role="group" aria-label="種類">' + tabBtn('larva', '幼虫') + tabBtn('adult', '成虫') + tabBtn('set', '産卵セット') + '</div>' +
+      pills + tools +
+      '<div id="list-results">' + listResults() + '</div>' +
+      '</main>' + nav('list');
+  }
+
+  /* ---------- 画面: 幼虫詳細 ---------- */
+  function weightChart(rows) {
+    var pts = rows.filter(function (r) { return r.weight != null && parseDate(r.date); })
+      .map(function (r) { return { t: parseDate(r.date).getTime(), w: r.weight, date: r.date }; });
+    if (!pts.length) return '<p class="small muted">体重の記録はまだありません。</p>';
+    var W = 318, H = 78, padX = 14, top = 16, base = 62;
+    var minT = pts[0].t, maxT = pts[pts.length - 1].t;
+    var maxW = Math.max.apply(null, pts.map(function (p) { return p.w; })) * 1.12 || 1;
+    var x = function (t) { return maxT === minT ? W / 2 : padX + (t - minT) / (maxT - minT) * (W - padX * 2); };
+    var y = function (w) { return base - (w / maxW) * (base - top); };
+    var line = pts.length > 1 ? '<polyline points="' + pts.map(function (p) { return x(p.t).toFixed(1) + ',' + y(p.w).toFixed(1); }).join(' ') + '" fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' : '';
+    var dots = pts.map(function (p) {
+      return '<circle cx="' + x(p.t).toFixed(1) + '" cy="' + y(p.w).toFixed(1) + '" r="4.5" fill="var(--teal)"/>' +
+        '<text x="' + x(p.t).toFixed(1) + '" y="' + (y(p.w) - 8).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text)">' + g1(p.w) + '</text>';
+    }).join('');
+    var first = pts[0], last = pts[pts.length - 1];
+    var labels = '<text x="' + padX + '" y="' + (H - 1) + '" font-size="10" fill="var(--muted)">' + esc(shortDate(first.date)) + '</text>' +
+      (pts.length > 1 ? '<text x="' + (W - padX) + '" y="' + (H - 1) + '" text-anchor="end" font-size="10" fill="var(--muted)">' + esc(shortDate(last.date)) + '</text>' : '');
+    var label = '体重の推移。' + pts.map(function (p) { return shortDate(p.date) + ' ' + g1(p.w) + 'グラム'; }).join('、');
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(label) + '"><line x1="' + padX + '" y1="' + base + '" x2="' + (W - padX) + '" y2="' + base + '" stroke="var(--line)"/>' + line + dots + labels + '</svg>';
+  }
+
+  function viewLarva(id) {
+    var D = S.data;
+    var l = D.larvae.filter(function (x) { return x.id === id; })[0];
+    if (!l) return notFound(id, 'list');
+    var rows = D.ex[l.id] || [];
+    var latest = null, prev = null;
+    rows.forEach(function (r) { if (r.weight != null) { prev = latest; latest = r; } });
+    var diff = latest && prev ? latest.weight - prev.weight : null;
+    var chips = [spLabel(l.sp), l.state, l.place].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('');
+
+    var logRows = rows.map(function (r) {
+      var sub = r.n === 0 ? '割出' : (r.n != null ? r.n + '回目' : '');
+      var bottle = [r.medium, r.cc != null ? r.cc + 'cc' : ''].filter(Boolean).join(' ');
+      return '<tr><td class="d">' + esc(shortDate(r.date)) + '</td><td><span>' + esc(bottle || '—') + '</span><span class="s">' + esc(sub) + (r.note ? ' · ' + esc(r.note) : '') + '</span></td><td class="w">' + (r.weight != null ? g1(r.weight) + ' g' : '—') + '</td></tr>';
+    }).join('');
+
+    var setLink = l.setId ? '<a href="' + link('set', l.setId) + '" style="text-decoration:underline">' + esc(l.setId) + '</a>' : '';
+    var info = kv([
+      ['種別 / 学名', spLabel(l.sp), true],
+      ['ライン', l.line], ['累代', l.gen],
+      ['割出日', l.split], ['産卵セット', setLink, false, true],
+      ['親サイズ', (l.pm != null || l.pf != null) ? '♂ ' + (l.pm != null ? g1(l.pm) : '—') + ' mm / ♀ ' + (l.pf != null ? g1(l.pf) : '—') + ' mm' : '', true],
+      l.eclosion ? ['羽化日', l.eclosion] : null, l.sex ? ['性別', l.sex] : null, l.esize != null ? ['羽化サイズ', g1(l.esize) + ' mm'] : null,
+      l.note ? ['備考', l.note, true] : null
+    ]);
+
+    return '<main class="screen no-nav">' +
+      backBar('#/list', '幼虫') + notice() +
+      '<div><h1 class="id-title">' + esc(l.id) + '</h1><div class="chips" style="margin-top:8px">' + chips + '</div></div>' +
+      '<section class="card"><div class="small muted">いまの置き場所</div><div style="font-size:16px;font-weight:700">' + esc(l.place || '—') + '</div>' +
+      '<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="small muted">積算温度</div><div class="muted">センサーを接続すると、ここに出ます。</div></div></section>' +
+      '<section class="card"><div class="section-title"><b>体重の推移</b><span class="small muted">' + (latest ? '最新 <b style="color:var(--text)">' + g1(latest.weight) + ' g</b>' + (diff != null ? ' · 前回比 <b style="color:var(--text)">' + (diff >= 0 ? '+' : '') + g1(diff) + ' g</b>' : '') : '') + '</span></div>' + weightChart(rows) + '</section>' +
+      '<section class="card"><div class="section-title"><b>交換ログ</b><span class="small muted">現在 ' + esc(l.bottle || '—') + '</span></div>' +
+      (rows.length ? '<table class="logtable"><thead><tr><th>日付</th><th>菌糸ビン</th><th>体重</th></tr></thead><tbody>' + logRows + '</tbody></table>' : '<p class="small muted">記録はまだありません。</p>') + '</section>' +
+      '<details class="card"><summary>個体情報' + I.down + '</summary>' + info + '</details>' +
+      '</main>';
+  }
+
+  /* ---------- 画面: 成虫・産卵セット ---------- */
+  function viewAdult(id) {
+    var D = S.data;
+    var a = D.adults.filter(function (x) { return x.id === id; })[0];
+    if (!a) return notFound(id, 'list');
+    var from = a.from ? '<a href="' + link('larva', a.from) + '" style="text-decoration:underline">' + esc(a.from) + '</a>' : '';
+    var sets = D.sets.filter(function (s) { return s.m === a.id || s.f === a.id; });
+    return '<main class="screen no-nav">' + backBar('#/list', '成虫') + notice() +
+      '<div><h1 class="id-title">' + esc(a.id) + '</h1><div class="chips" style="margin-top:8px">' +
+      [spLabel(a.sp), a.sex, a.state].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' +
+      '<section class="card">' + kv([
+        ['血統コード', a.line], ['累代', a.gen], ['サイズ', a.size != null ? g1(a.size) + ' mm' : ''], ['入手元', a.source],
+        ['入手日', a.got], ['元の幼虫', from, false, true], a.note ? ['備考', a.note, true] : null]) + '</section>' +
+      (sets.length ? '<section class="card"><div class="section-title"><b>産卵セット</b></div><div class="linklist">' + sets.map(function (s) {
+        return '<a href="' + link('set', s.id) + '"><span>' + esc(s.id) + '</span><span class="muted small">' + esc(s.lineIdea) + '</span></a>';
+      }).join('') + '</div></section>' : '') +
+      '</main>';
+  }
+
+  function viewSet(id) {
+    var D = S.data;
+    var s = D.sets.filter(function (x) { return x.id === id; })[0];
+    if (!s) return notFound(id, 'list');
+    var parent = function (pid) { return pid ? '<a href="' + link('adult', pid) + '" style="text-decoration:underline">' + esc(pid) + '</a>' : ''; };
+    var kids = D.larvae.filter(function (l) { return l.setId === s.id; });
+    return '<main class="screen no-nav">' + backBar('#/list', '産卵セット') + notice() +
+      '<div><h1 class="id-title">' + esc(s.id) + '</h1><div class="chips" style="margin-top:8px"><span class="chip">' + esc(spLabel(s.sp)) + '</span>' +
+      (s.lineIdea ? '<span class="chip">ライン案 ' + esc(s.lineIdea) + '</span>' : '') + '</div></div>' +
+      '<section class="card">' + kv([
+        ['♂親', parent(s.m), false, true], ['♀親', parent(s.f), false, true], ['セット日', s.setDate], ['割出日', s.split],
+        ['幼虫数', s.count != null ? s.count + '頭' : ''], s.note ? ['備考', s.note, true] : null]) + '</section>' +
+      (kids.length ? '<section class="card"><div class="section-title"><b>この産卵の幼虫</b><span class="small muted">' + kids.length + ' 頭</span></div><div class="linklist">' + kids.map(function (l) {
+        return '<a href="' + link('larva', l.id) + '"><span>' + esc(l.id) + '</span><span class="muted small">' + esc(l.state) + '</span></a>';
+      }).join('') + '</div></section>' : '') +
+      '</main>';
+  }
+
+  function notFound(id, back) {
+    return '<main class="screen no-nav">' + backBar('#/' + back, '見つかりません') +
+      '<div class="card"><div style="font-weight:700;overflow-wrap:anywhere">' + esc(id) + '</div><p class="muted" style="margin-top:6px">この ID の記録が、シートにありません。ラベルの ID やシートの内容を確かめてください。</p></div>' +
+      '<a class="btn block" href="#/list">一覧へ</a></main>';
+  }
+
+  /* ---------- 画面: 温度 ---------- */
+  function viewTemp() {
+    var D = S.data, th = D.alerts.thresholds || [];
+    return '<main class="screen">' +
+      '<div class="head"><div><h1>温度</h1><span class="sub">センサー未接続</span></div></div>' +
+      tempTiles(false) +
+      '<div class="card"><div style="font-weight:700">温度の記録はまだありません</div><p class="muted" style="margin-top:4px">ESP32 とセンサーを接続すると、ここに推移のグラフと、最高・最低が出ます。</p></div>' +
+      '<div class="group"><h2>通知のしきい値(シートの設定)</h2><div class="rows">' +
+      (th.length ? th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') : '<div><span class="muted">設定がありません</span></div>') +
+      '</div></div></main>' + nav('temp');
+  }
+
+  /* ---------- 画面: 設定 ---------- */
+  function viewSettings() {
+    var D = S.data, mode = store.get(LS.theme) || 'auto';
+    var seg = function (v, label) { return '<button data-act="theme" data-v="' + v + '" aria-pressed="' + (mode === v) + '">' + label + '</button>'; };
+    var th = D.alerts.thresholds || [];
+    var cnt = function (a) { return (a || []).length + ' 件'; };
+    return '<main class="screen">' +
+      '<div class="head"><div><h1>設定</h1></div></div>' +
+      '<div class="group"><h2>表示</h2><div class="card" style="display:flex;flex-direction:column;gap:10px"><b>テーマ</b>' +
+      '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
+      '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
+      '<div class="group"><h2>温度の通知(読み取りのみ)</h2><div class="rows">' +
+      '<div><span>通知</span><span>' + (D.alerts.enabled == null ? '—' : D.alerts.enabled ? 'ON' : 'OFF') + '</span></div>' +
+      '<div><span>同じ警告の間隔</span><span>' + (D.alerts.intervalHours != null ? D.alerts.intervalHours + ' 時間' : '—') + '</span></div>' +
+      th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') +
+      '</div><p class="small muted">変えるときは、スプレッドシートの「設定」シートで。</p></div>' +
+      '<div class="group"><h2>選択肢(読み取りのみ)</h2><div class="rows">' +
+      '<div><span>置き場所</span><span class="muted">' + esc(D.places.join(' · ') || '—') + '</span></div>' +
+      '<div><span>菌糸ビンの種類</span><span class="muted">' + cnt(D.raw.media) + '</span></div>' +
+      '<div><span>ビンの容量</span><span class="muted">' + esc((D.raw.capacities || []).join(' · ') || '—') + ' cc</span></div>' +
+      '<div><span>血統コード</span><span class="muted">' + cnt(D.raw.bloodlines) + '</span></div>' +
+      '<div><span>種</span><span class="muted">' + esc((D.raw.species || []).map(function (s) { return s.name; }).join(' · ') || '—') + '</span></div>' +
+      '</div></div>' +
+      '<div class="group"><h2>接続</h2><div class="rows">' +
+      '<div><span>スプレッドシート</span><span><span class="dot" style="background:' + (S.status === 'ok' ? 'var(--teal)' : 'var(--alert)') + '"></span>' + (S.status === 'ok' ? '接続済み' : '前回のデータ') + '</span></div>' +
+      '<div><span>最終更新</span><span class="muted">' + esc(fmtTime(S.updatedAt)) + '</span></div>' +
+      '<button data-act="refresh"><span>いま読み込み直す</span>' + I.refresh + '</button>' +
+      '<button data-act="logout" style="color:var(--text)"><span>接続を解除(この端末の保存を消す)</span>' + I.chev + '</button>' +
+      '</div></div>' +
+      '<p class="small muted">バージョン ' + esc(CFG.APP_VERSION || '') + '</p>' +
+      '</main>' + nav('settings');
+  }
+
+  /* ---------- 読み込み中・エラー ---------- */
+  function viewLoading() {
+    return '<main class="screen no-nav"><div class="head"><div><h1>クワガタ管理</h1></div></div><div class="loading"><span class="spin"></span>読み込んでいます…</div></main>';
+  }
+  function viewError() {
+    return '<main class="screen no-nav"><div class="head"><div><h1>クワガタ管理</h1></div></div>' +
+      '<p class="error" role="alert">' + esc(S.errorText || '読み込めませんでした。') + '</p>' +
+      '<button class="btn primary block" data-act="refresh">もう一度読み込む</button>' +
+      '<button class="btn block" data-act="logout">接続をやり直す</button></main>';
+  }
+
+  /* ---------- ルーティング ---------- */
+  function route() {
+    var h = (location.hash || '#/').replace(/^#/, '');
+    var parts = h.split('?')[0].split('/').filter(Boolean).map(function (p) { try { return decodeURIComponent(p); } catch (e) { return p; } });
+    return parts;
+  }
+
+  var lastKey = '';
+  function render() {
+    var app = document.getElementById('app');
+    var r = route(), html, navKey = r[0] || 'home';
+
+    if (S.status === 'nokey') html = viewLogin();
+    else if (!S.data) html = S.status === 'error' ? viewError() : viewLoading();
+    else if (r[0] === 'item') {
+      var id = (r[1] || '').toLowerCase(), D = S.data, to = null;
+      D.larvae.some(function (x) { if (x.id.toLowerCase() === id) { to = link('larva', x.id); return true; } });
+      if (!to) D.adults.some(function (x) { if (x.id.toLowerCase() === id) { to = link('adult', x.id); return true; } });
+      if (!to) D.sets.some(function (x) { if (x.id.toLowerCase() === id) { to = link('set', x.id); return true; } });
+      if (to) { location.replace(to); return; }
+      html = notFound(r[1] || '', 'list');
+    }
+    else if (r[0] === 'list') html = viewList();
+    else if (r[0] === 'larva') html = viewLarva(r[1] || '');
+    else if (r[0] === 'adult') html = viewAdult(r[1] || '');
+    else if (r[0] === 'set') html = viewSet(r[1] || '');
+    else if (r[0] === 'temp') html = viewTemp();
+    else if (r[0] === 'settings') html = viewSettings();
+    else html = viewHome();
+
+    app.innerHTML = html;
+    var key = navKey + '/' + (r[1] || '');
+    if (key !== lastKey) { window.scrollTo(0, 0); lastKey = key; }
+  }
+
+  /* ---------- 操作 ---------- */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!t) return;
+    var act = t.getAttribute('data-act'), v = t.getAttribute('data-v');
+    if (act === 'refresh') { e.preventDefault(); load(); }
+    else if (act === 'tab') { F.tab = v; F.place = ''; F.q = ''; if (t.tagName !== 'A') { e.preventDefault(); render(); } else { setTimeout(render, 0); } }
+    else if (act === 'place') { F.place = v; render(); }
+    else if (act === 'ended') { F.ended = !F.ended; render(); }
+    else if (act === 'theme') { store.set(LS.theme, v); applyTheme(); render(); }
+    else if (act === 'logout') {
+      if (window.confirm('この端末に保存した URL・合言葉・データを消します。よろしいですか?')) {
+        store.del(LS.key); store.del(LS.url); store.del(LS.cache);
+        S.data = null; S.status = 'nokey'; S.loginError = ''; location.hash = '#/'; render();
+      }
+    }
+  });
+
+  document.addEventListener('input', function (e) {
+    if (e.target && e.target.getAttribute && e.target.getAttribute('data-input') === 'q') {
+      F.q = e.target.value;
+      var box = document.getElementById('list-results');
+      if (box) box.innerHTML = listResults();
+    }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.getAttribute && e.target.getAttribute('data-change') === 'sort') {
+      F.sort = e.target.value;
+      var box = document.getElementById('list-results');
+      if (box) box.innerHTML = listResults();
+    }
+  });
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || f.getAttribute('data-form') !== 'login') return;
+    e.preventDefault();
+    var url = str(f.elements.url.value), key = f.elements.key.value;
+    if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[^/]+\/exec$/.test(url)) {
+      S.loginError = 'URL の形が違います。「https://script.google.com/macros/s/…/exec」の形です。'; render(); return;
+    }
+    if (key.length < 12) { S.loginError = '合言葉が短すぎます。'; render(); return; }
+    store.set(LS.url, url); store.set(LS.key, key); S.loginError = ''; S.status = 'loading'; load();
+  });
+
+  window.addEventListener('hashchange', render);
+
+  /* ---------- 起動 ---------- */
+  function boot() {
+    // QR から開いたとき: ?id=ID を、その個体の画面に変える
+    try {
+      var qs = new URLSearchParams(location.search), qid = qs.get('id');
+      if (qid) { history.replaceState(null, '', location.pathname); location.hash = '#/item/' + encodeURIComponent(qid); }
+    } catch (e) { /* 無視 */ }
+
+    loadCache();
+    if (!store.get(LS.url) || !store.get(LS.key)) { S.status = 'nokey'; render(); }
+    else { render(); load(); }
+
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* 無視 */ });
+    }
+  }
+  boot();
+})();
