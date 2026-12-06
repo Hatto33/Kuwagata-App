@@ -1,6 +1,6 @@
 /* クワガタ管理(読み取り専用 第1段階)
  * - データは Apps Script の窓口(POST)から読む。シートは変更しない。
- * - 窓口の URL と合言葉は、最初に一度だけ入力して、この端末に保存する。
+ * - 窓口の URL と Password は、最初に一度だけ入力して、この端末に保存する。
  */
 (function () {
   'use strict';
@@ -185,7 +185,7 @@
       if (!d || !d.ok) {
         if (d && d.error === 'unauthorized') {
           store.del(LS.key); store.del(LS.cache);
-          S.data = null; S.status = 'nokey'; S.loginError = '合言葉が違います。もう一度入れてください。';
+          S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。';
         } else {
           S.status = S.data ? 'offline' : 'error'; S.errorText = '窓口がエラーを返しました。';
         }
@@ -247,11 +247,11 @@
     var url = store.get(LS.url) || '';
     return '<main class="screen no-nav">' +
       '<div class="head"><div><span class="sub">はじめに</span><h1>接続</h1></div></div>' +
-      '<p class="muted">スプレッドシートにつなぎます。窓口の URL と合言葉は、この iPhone にだけ保存されます。</p>' +
+      '<p class="muted">スプレッドシートにつなぎます。窓口の URL と Password は、この iPhone にだけ保存されます。</p>' +
       (S.loginError ? '<p class="error" role="alert">' + esc(S.loginError) + '</p>' : '') +
       '<form class="form" data-form="login" autocomplete="off">' +
       '<label>窓口の URL(「/exec」で終わる)<input name="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(url) + '" required></label>' +
-      '<label>合言葉<input name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" required></label>' +
+      '<label>Password<input name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" required></label>' +
       '<button class="btn primary block" type="submit">接続する</button>' +
       '</form></main>';
   }
@@ -848,7 +848,7 @@
       if (d && d.ok) { S.reqId = null; afterWrite(job, d.result || {}); return; }
       busy(form, false);
       if (d && d.error === 'unauthorized') {
-        store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = '合言葉が違います。もう一度入れてください。'; render(true); return;
+        store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。'; render(true); return;
       }
       formError(form, d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。シートを確かめてから、もう一度試してください。');
     }).catch(function () {
@@ -947,7 +947,7 @@
     }
     else if (act === 'theme') { store.set(LS.theme, v); applyTheme(); render(); }
     else if (act === 'logout') {
-      if (window.confirm('この端末に保存した URL・合言葉・データを消します。よろしいですか?')) {
+      if (window.confirm('この端末に保存した URL・Password・データを消します。よろしいですか?')) {
         store.del(LS.key); store.del(LS.url); store.del(LS.cache);
         S.data = null; S.status = 'nokey'; S.loginError = ''; location.hash = '#/'; render();
       }
@@ -982,7 +982,7 @@
     if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[^/]+\/exec$/.test(url)) {
       S.loginError = 'URL の形が違います。「https://script.google.com/macros/s/…/exec」の形です。'; render(); return;
     }
-    if (key.length < 12) { S.loginError = '合言葉が短すぎます。'; render(); return; }
+    if (key.length < 12) { S.loginError = 'Password は12文字以上です。'; render(); return; }
     store.set(LS.url, url); store.set(LS.key, key); S.loginError = ''; S.status = 'loading'; load();
   });
 
