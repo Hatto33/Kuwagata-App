@@ -134,6 +134,10 @@ details.card[open] summary svg { transform: rotate(180deg); }
 .logtable .d { color: var(--muted); font-size: 13px; width: 74px; }
 .logtable .w { font-size: 15px; font-weight: 700; }
 .logtable .s { font-size: 11px; color: var(--muted); display: block; }
+.logtable th.w, .logtable td.w { text-align: right; }
+.logtable th.w:last-child, .logtable td.w:last-child { text-align: right; }
+.logtable td.ed { width: 56px; text-align: right; }
+.editlink { display: inline-block; font-size: 13px; color: var(--text); text-decoration: underline; padding: 10px 0 10px 12px; }
 .linklist { display: flex; flex-direction: column; }
 .linklist a { min-height: 44px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
 .linklist a:first-child { border-top: 0; }

@@ -116,11 +116,22 @@
       if (!id) return;
       (ex[id] = ex[id] || []).push({
         date: str(r['日付']), n: num(r['回(0=割出時)']), medium: str(r['菌糸']), cc: num(r['容量 cc']),
-        weight: num(r['体重 g']), place: str(r['場所']), note: str(r['備考'])
+        weight: num(r['体重 g']), place: str(r['場所']), note: str(r['備考']), row: num(r['_row'])
       });
     });
     Object.keys(ex).forEach(function (k) {
       ex[k].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.n || 0) - (b.n || 0); });
+    });
+
+    // 置き場所ログ(日付・幼虫ID・置き場所・備考)。_row は窓口のバージョン9から付く(なければ「直す」は出さない)
+    var moves = {};
+    (d.moves || []).forEach(function (r) {
+      var id = str(r['幼虫ID']);
+      if (!id) return;
+      (moves[id] = moves[id] || []).push({ date: str(r['日付']), place: str(r['置き場所']), note: str(r['備考']), row: num(r['_row']) });
+    });
+    Object.keys(moves).forEach(function (k) {
+      moves[k].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.row || 0) - (b.row || 0); });
     });
 
     larvae.forEach(function (l) {
@@ -154,9 +165,25 @@
       return { code: str(r['ライン記号']), sp: str(r['種']), desc: str(r['内容']), note: str(r['備考']) };
     }).filter(function (l) { return l.code; });
 
-    return { raw: st, spName: spName, larvae: larvae, ex: ex, adults: adults, sets: sets, lines: lines,
+    return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
       places: st.places || [], generatedAt: d.generatedAt || '' };
+  }
+
+  // 日付「2026/12/07」→ 入力欄の「2026-12-07」
+  function dateInput(s) {
+    var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(str(s));
+    return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+  }
+  // 選択肢の一覧に、いまの値がなければ先頭に足す(設定から消えた値でも、いまの値を残して見せる)
+  function withCur(list, cur) {
+    list = list || [];
+    if (cur == null || cur === '') return list;
+    return list.some(function (x) { return String(x) === String(cur); }) ? list : [cur].concat(list);
+  }
+  function findRow(kind, id, row) {
+    var src = (kind === 'ex' ? S.data.ex : S.data.moves)[id] || [];
+    return src.filter(function (r) { return r.row != null && r.row === Number(row); })[0];
   }
 
   function spLabel(code) { return (S.data && S.data.spName[code]) || code || '—'; }
@@ -499,11 +526,20 @@
       '<button type="button" class="btn" data-act="quick" data-v="move" data-id="' + esc(l.id) + '">置き場所</button></div>' : '';
     var chips = [spLabel(l.sp), l.state, l.place].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('');
 
+    var canEditEx = rows.some(function (r) { return r.row != null; });
     var logRows = rows.map(function (r) {
       var sub = r.n === 0 ? '割出' : (r.n != null ? r.n + '回目' : (r.weight != null ? '体重のみ' : ''));
       var bottle = [r.medium, r.cc != null ? r.cc + 'cc' : ''].filter(Boolean).join(' ');
-      return '<tr><td class="d">' + esc(shortDate(r.date)) + '</td><td><span>' + esc(bottle || '—') + '</span><span class="s">' + esc(sub) + (r.note ? ' · ' + esc(r.note) : '') + '</span></td><td class="w">' + (r.weight != null ? g1(r.weight) + ' g' : '—') + '</td></tr>';
+      var ed = canEditEx ? '<td class="ed">' + (r.row != null ? '<a class="editlink" href="#/edit/ex/' + encodeURIComponent(l.id) + '/' + r.row + '" aria-label="' + esc(shortDate(r.date)) + ' の記録を直す">直す</a>' : '') + '</td>' : '';
+      return '<tr><td class="d">' + esc(shortDate(r.date)) + '</td><td><span>' + esc(bottle || '—') + '</span><span class="s">' + esc(sub) + (r.note ? ' · ' + esc(r.note) : '') + '</span></td><td class="w">' + (r.weight != null ? g1(r.weight) + ' g' : '—') + '</td>' + ed + '</tr>';
     }).join('');
+    var mvs = (D.moves[l.id] || []).slice().reverse();
+    var canEditMv = mvs.some(function (r) { return r.row != null; });
+    var mvCard = mvs.length ? '<section class="card"><div class="section-title"><b>置き場所の履歴</b><span class="small muted">いま ' + esc(l.place || '—') + '</span></div>' +
+      '<table class="logtable"><thead><tr><th>日付</th><th>置き場所</th>' + (canEditMv ? '<th></th>' : '') + '</tr></thead><tbody>' + mvs.map(function (r) {
+        return '<tr><td class="d">' + esc(shortDate(r.date)) + '</td><td><span>' + esc(r.place || '—') + '</span>' + (r.note ? '<span class="s">' + esc(r.note) + '</span>' : '') + '</td>' +
+          (canEditMv ? '<td class="ed">' + (r.row != null ? '<a class="editlink" href="#/edit/mv/' + encodeURIComponent(l.id) + '/' + r.row + '" aria-label="' + esc(shortDate(r.date)) + ' の置き場所を直す">直す</a>' : '') + '</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table></section>' : '';
 
     var setLink = l.setId ? '<a href="' + link('set', l.setId) + '" style="text-decoration:underline">' + esc(l.setId) + '</a>' : '';
     var lstates = (D.raw.larvaStates || []).filter(function (x) { return x !== '羽化'; });
@@ -530,7 +566,8 @@
       '<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="small muted">積算温度</div><div class="muted">センサーを接続すると、ここに出ます。</div></div></section>' +
       '<section class="card"><div class="section-title"><b>体重の推移</b><span class="small muted">' + (latest ? '最新 <b style="color:var(--text)">' + g1(latest.weight) + ' g</b>' + (diff != null ? ' · 前回比 <b style="color:var(--text)">' + (diff >= 0 ? '+' : '') + g1(diff) + ' g</b>' : '') : '') + '</span></div>' + weightChart(rows) + '</section>' +
       '<section class="card"><div class="section-title"><b>交換ログ</b><span class="small muted">現在 ' + esc(l.bottle || '—') + '</span></div>' +
-      (rows.length ? '<table class="logtable"><thead><tr><th>日付</th><th>菌糸ビン</th><th>体重</th></tr></thead><tbody>' + logRows + '</tbody></table>' : '<p class="small muted">記録はまだありません。</p>') + '</section>' +
+      (rows.length ? '<table class="logtable"><thead><tr><th>日付</th><th>菌糸ビン</th><th class="w">体重</th>' + (canEditEx ? '<th></th>' : '') + '</tr></thead><tbody>' + logRows + '</tbody></table>' : '<p class="small muted">記録はまだありません。</p>') + '</section>' +
+      mvCard +
       stateForm +
       (isActiveLarva(l) ? '<a class="btn block" href="#/new/adult?from=' + encodeURIComponent(l.id) + '">羽化した → 成虫として登録</a>' : '') +
       (l.state === '羽化' ? (function () {
@@ -539,6 +576,52 @@
           : '<section class="card"><div class="small muted">成虫</div><div>まだ成虫として登録されていません。</div></section>';
       })() : '') +
       '</main>';
+  }
+
+  /* ---------- 画面: 記録を直す(交換ログ・置き場所ログの1行) ---------- */
+  function editGone(id) {
+    return '<main class="screen no-nav">' + backBar(link('larva', id), id) + notice() +
+      '<section class="card"><b>この記録は見つかりません</b><p class="small muted" style="margin-top:6px">シートで先に変わったか、消された可能性があります。個体の画面に戻って、読み直してください。</p></section>' +
+      '<a class="btn block" href="' + link('larva', id) + '">個体の画面へ</a></main>';
+  }
+  function viewEdit(kind, id, row) {
+    if (!S.data || (kind !== 'ex' && kind !== 'mv')) return viewHome();
+    var D = S.data, l = larvaById(id), r = l ? findRow(kind, id, row) : null;
+    if (!l || !r) return editGone(id);
+    var d0 = dateInput(r.date), fields, old, title, sub, wonly = false;
+    if (kind === 'ex') {
+      wonly = r.n == null;
+      sub = r.n === 0 ? '割出時の記録' : (r.n != null ? r.n + '回目の交換' : '体重だけの記録');
+      old = { date: r.date, medium: r.medium, cc: r.cc, weight: r.weight, note: r.note };
+      title = '交換・体重の記録を直す';
+      fields = lab('日付', inp('date', 'date', d0, ' required'));
+      if (!wonly) {
+        fields += lab('菌糸', sel('medium', withCur(D.raw.media, r.medium), r.medium, '選んでください', ' required')) +
+          lab('容量(cc)', sel('cc', withCur(D.raw.capacities, r.cc), r.cc, '選んでください', ' required'));
+      }
+      fields += lab('体重(g)', inp('weight', 'text', r.weight != null ? r.weight : '', ' inputmode="decimal" autocomplete="off"'), wonly ? '' : '空欄にすると、体重なしの記録になります。') +
+        lab('備考(任意)', inp('note', 'text', r.note, ' maxlength="200"'));
+    } else {
+      sub = '置き場所の記録';
+      old = { date: r.date, place: r.place, note: r.note };
+      title = '置き場所の記録を直す';
+      var latest = (D.moves[id] || []).slice(-1)[0];
+      var isLatest = latest && latest.row === r.row;
+      fields = lab('日付', inp('date', 'date', d0, ' required')) +
+        lab('置き場所', sel('place', withCur(D.places, r.place), r.place, '選んでください', ' required')) +
+        lab('備考(任意)', inp('note', 'text', r.note, ' maxlength="200"'));
+      sub += isLatest ? '(いちばん新しい記録)' : '';
+    }
+    var formKind = kind === 'ex' ? 'exedit' : 'mvedit';
+    var hint = kind === 'mv' ? '交換の記録とは別です。いちばん新しい記録を直すと、いまの置き場所も変わります。' : '交換した日と、場所を変えた日は別々に直します。';
+    return '<main class="screen no-nav">' + backBar(link('larva', id), id) + notice() +
+      '<div><h1 style="font-size:24px">' + title + '</h1><div class="small muted" style="margin-top:6px">' + esc(id) + ' · ' + esc(sub) + '</div></div>' +
+      '<form class="form" data-form="' + formKind + '" data-id="' + esc(id) + '" data-row="' + r.row + '" data-wonly="' + (wonly ? '1' : '') + '" data-old="' + esc(JSON.stringify(old)) + '" autocomplete="off" novalidate>' +
+      fields + '<p class="small muted">' + hint + '</p>' +
+      '<p class="error form-error" role="alert" hidden></p>' +
+      '<button class="btn primary block" type="submit" data-label="直す">直す</button></form>' +
+      '<button type="button" class="btn danger block" data-act="rowdel" data-kind="' + kind + '" data-id="' + esc(id) + '" data-row="' + r.row + '" data-old="' + esc(JSON.stringify(old)) + '">この行を消す</button>' +
+      '<p class="small muted">消すと、シートのその行の入力が空になります(行は残ります)。</p></main>';
   }
 
   /* ---------- 画面: 成虫・産卵セット ---------- */
@@ -689,6 +772,11 @@
       '<button class="btn primary" type="submit" data-label="Password を変える">Password を変える</button>' +
       '<p class="hint">この端末は、新しい Password のままで使えます。ほかの端末は、ログアウトして、新しい Password で入れ直してください。</p></form></details>' +
       '</div></div>' +
+      '<div class="group"><h2>現在の設定値</h2><div class="rows">' +
+      '<div><span>交換の目安</span><span class="muted">' + esc(CFG.EXCHANGE_ALERT_MONTHS || 3) + ' か月</span></div>' +
+      '<div><span>幼虫として数える状態</span><span class="muted">' + esc((CFG.ACTIVE_LARVA_STATES || []).join('・') || '—') + '</span></div>' +
+      '<div><span>成虫として数える状態</span><span class="muted">' + esc((CFG.ACTIVE_ADULT_STATES || []).join('・') || '—') + '</span></div>' +
+      '</div><p class="small muted">アプリの設定ファイル(config.js)の値です。変えるときは、アプリを更新します。</p></div>' +
       '<div class="group"><h2>接続</h2><div class="rows">' +
       '<div><span>スプレッドシート</span><span><span class="dot" style="background:' + (S.status === 'ok' ? 'var(--teal)' : 'var(--alert)') + '"></span>' + (S.status === 'ok' ? '接続済み' : '前回のデータ') + '</span></div>' +
       '<div><span>最終更新</span><span class="muted">' + esc(fmtTime(S.updatedAt)) + '</span></div>' +
@@ -816,6 +904,26 @@
     }).catch(function () { back(); showToast('通信が途切れました。もう一度押しても、二重には処理されません。'); });
   }
 
+  /* ----- 記録の行を消す(入力のセルだけ空にする。行は残る) ----- */
+  function rowDelete(btn) {
+    var kind = btn.getAttribute('data-kind'), id = btn.getAttribute('data-id'), row = Number(btn.getAttribute('data-row'));
+    var url = endpointUrl(), key = store.get(LS.key), old;
+    try { old = JSON.parse(btn.getAttribute('data-old')); } catch (x) { return; }
+    if (!url || !key) return;
+    var what = kind === 'ex' ? '交換・体重の記録' : '置き場所の記録';
+    var extra = kind === 'mv' ? '\nいちばん新しい記録なら、いまの置き場所は、ひとつ前の記録の場所に戻ります。' : '';
+    if (!window.confirm(id + ' の ' + shortDate(old.date) + ' の' + what + 'を消します。あとで元に戻せません。' + extra + '\nよろしいですか?')) return;
+    btn.disabled = true;
+    var rid = 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: kind === 'ex' ? 'exchange_delete' : 'move_delete', reqId: rid, data: { row: row, id: id, old: old } }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok) { showToast('消しました。'); load().then(function () { location.hash = '#/larva/' + encodeURIComponent(id); render(true); }); return; }
+        btn.disabled = false;
+        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
+        showToast(d && d.error === 'invalid' && d.message ? d.message : d && d.error === 'unknown_op' ? '窓口がまだ対応していません(バージョン9が必要です)。' : 'サーバーでエラーが出ました。シートを確かめてください。');
+      }).catch(function () { btn.disabled = false; showToast('通信が途切れました。もう一度押しても、二重には処理されません。'); });
+  }
+
   /* ----- メニュー ----- */
   function viewRecMenu() {
     var n = S.sel.length;
@@ -939,6 +1047,30 @@
     var st = form.elements.state.value;
     if (!st) throw new Error('状態を選んでください。');
     return { op: 'adult_state', data: { id: form.getAttribute('data-id'), state: st } };
+  }
+
+  function sameVal(a, b) { return String(a == null ? '' : a).trim() === String(b == null ? '' : b).trim(); }
+  function collectExedit(form) {
+    var el = form.elements, old = JSON.parse(form.getAttribute('data-old')), id = form.getAttribute('data-id'), wonly = form.getAttribute('data-wonly') === '1';
+    var nw = { date: el.date.value, medium: wonly ? '' : el.medium.value, cc: wonly ? '' : el.cc.value, weight: el.weight.value.trim().replace(',', '.'), note: el.note.value.trim() };
+    if (!nw.date) throw new Error('日付を入れてください。');
+    if (!wonly) {
+      if (!nw.medium) throw new Error('菌糸を選んでください。');
+      if (!nw.cc) throw new Error('容量を選んでください。');
+    }
+    if (wonly && nw.weight === '') throw new Error('体重を入れてください。(消したいときは「この行を消す」)');
+    if (nw.weight !== '' && !(Number(nw.weight) > 0)) throw new Error('体重は、0 より大きい数字で入れてください。');
+    if (nw.date === dateInput(old.date) && sameVal(nw.medium, old.medium) && sameVal(nw.cc, old.cc) &&
+      (nw.weight === '' ? old.weight == null : Number(nw.weight) === old.weight) && sameVal(nw.note, old.note)) throw new Error('変わっていません。');
+    return { op: 'exchange_edit', data: { row: Number(form.getAttribute('data-row')), id: id, old: old, 'new': nw }, id: id };
+  }
+  function collectMvedit(form) {
+    var el = form.elements, old = JSON.parse(form.getAttribute('data-old')), id = form.getAttribute('data-id');
+    var nw = { date: el.date.value, place: el.place.value, note: el.note.value.trim() };
+    if (!nw.date) throw new Error('日付を入れてください。');
+    if (!nw.place) throw new Error('置き場所を選んでください。');
+    if (nw.date === dateInput(old.date) && sameVal(nw.place, old.place) && sameVal(nw.note, old.note)) throw new Error('変わっていません。');
+    return { op: 'move_edit', data: { row: Number(form.getAttribute('data-row')), id: id, old: old, 'new': nw }, id: id };
   }
 
   /* ----- 登録 ----- */
@@ -1103,7 +1235,8 @@
 
   /* 設定の画面には、フォームがいくつもある。フォームごと・内容ごとに reqId を持つ(別のフォームの結果が返らないように) */
   function formReqId(form, job) {
-    if (form.getAttribute('data-form') !== 'setting') return reqId();
+    var fk = form.getAttribute('data-form');
+    if (fk !== 'setting' && fk !== 'exedit' && fk !== 'mvedit') return reqId();
     var k = JSON.stringify(job);
     if (form.__ridKey !== k) { form.__ridKey = k; form.__rid = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
     return form.__rid;
@@ -1112,7 +1245,7 @@
   function submitWrite(form) {
     var url = endpointUrl(), key = store.get(LS.key), job;
     formError(form, '');
-    try { var kd = form.getAttribute('data-form'); job = kd === 'rec' ? collectRec(form) : kd === 'astate' ? collectAstate(form) : kd === 'lstate' ? collectLstate(form) : kd === 'setting' ? collectSetting(form) : collectNew(form); }
+    try { var kd = form.getAttribute('data-form'); job = kd === 'rec' ? collectRec(form) : kd === 'astate' ? collectAstate(form) : kd === 'lstate' ? collectLstate(form) : kd === 'setting' ? collectSetting(form) : kd === 'exedit' ? collectExedit(form) : kd === 'mvedit' ? collectMvedit(form) : collectNew(form); }
     catch (err) { formError(form, err.message); return; }
     busy(form, true);
     fetch(url, {
@@ -1191,6 +1324,9 @@
       to = '#/adult/' + encodeURIComponent(result.id || ''); msg = (result.id || '成虫') + ' の状態を「' + (result.state || '') + '」にしました。';
     } else if (op === 'add_set') {
       to = '#/set/' + encodeURIComponent(result.id || ''); msg = (result.id || '産卵セット') + ' を登録しました。';
+    } else if (op === 'exchange_edit' || op === 'move_edit') {
+      to = '#/larva/' + encodeURIComponent(job.id || ''); msg = '直しました。';
+      S.reqId = null;
     }
     showToast(msg);
     load().then(function () { location.hash = to; render(true); });
@@ -1217,7 +1353,7 @@
     var app = document.getElementById('app');
     var r = route(), html, navKey = r[0] || 'home';
     // 入力中の記録画面は、バックグラウンドの読み込み完了では作り直さない(入力が消えるため)
-    if (force !== true && S.data && ((r[0] === 'rec' && r[1]) || r[0] === 'new') && app.querySelector('form[data-form]')) return;
+    if (force !== true && S.data && ((r[0] === 'rec' && r[1]) || r[0] === 'new' || r[0] === 'edit') && app.querySelector('form[data-form]')) return;
     // 個体の画面は、状態の選択を変えかけているときだけ、作り直さない
     if (force !== true && S.data && (r[0] === 'larva' || r[0] === 'adult') && formDirty(app)) return;
 
@@ -1238,6 +1374,7 @@
     else if (r[0] === 'set') html = viewSet(r[1] || '');
     else if (r[0] === 'temp') html = viewTemp();
     else if (r[0] === 'settings') html = viewSettings();
+    else if (r[0] === 'edit') html = viewEdit(r[1], r[2] || '', r[3] || '');
     else if (r[0] === 'rec') html = r[1] ? viewRecForm(r[1]) : viewRecMenu();
     else if (r[0] === 'new') html = r[1] === 'larvae' ? viewNewLarvae(query()) : r[1] === 'adult' ? viewNewAdult(query()) : r[1] === 'set' ? viewNewSet(query()) : viewRecMenu();
     else html = viewHome();
@@ -1267,6 +1404,7 @@
     else if (act === 'line') { e.preventDefault(); F.tab = 'larva'; F.sp = ''; F.place = ''; F.astate = ''; F.select = false; F.ended = false; F.q = v; location.hash = '#/list'; }
     else if (act === 'ended') { F.ended = !F.ended; render(); }
     else if (act === 'undo') { e.preventDefault(); doUndo(t); }
+    else if (act === 'rowdel') { e.preventDefault(); rowDelete(t); }
     else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
     else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
     else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', 'メール通知を ' + v + ' にしました。'); }
@@ -1323,7 +1461,7 @@
   document.addEventListener('submit', function (e) {
     var f = e.target;
     var kind = f && f.getAttribute ? f.getAttribute('data-form') : null;
-    if (kind === 'rec' || kind === 'new' || kind === 'astate' || kind === 'lstate' || kind === 'setting') { e.preventDefault(); submitWrite(f); return; }
+    if (kind === 'rec' || kind === 'new' || kind === 'astate' || kind === 'lstate' || kind === 'setting' || kind === 'exedit' || kind === 'mvedit') { e.preventDefault(); submitWrite(f); return; }
     if (kind === 'acct') { e.preventDefault(); changePassword(f); return; }
     if (kind !== 'login') return;
     e.preventDefault();
