@@ -1,6 +1,7 @@
-// 設定。秘密(Password)や、窓口の URL はここに書かない。
-// 窓口の URL と Password は、最初に一度だけ iPhone の画面で入力して、端末に保存する。
+// 設定。秘密(Password)はここに書かない。Password は、最初に一度だけ iPhone の画面で入力して、端末に保存する。
+// 窓口の URL は、Password がないと何も返さないので、ここに置いてよい(空にすると、URL も画面で入力する)。
 window.KUWAGATA_CONFIG = {
+  DEFAULT_URL: 'https://script.google.com/macros/s/AKfycbzu7XzuTD5fw9p2mS-K3zzjxYBN69J71f75HvkiEIWIfJ_YSdQxj-JAn9R2WbPnetSV/exec',
   // 前回の交換(なければ割出日)から、この月数がたったら「交換目安」の印を出す。
   EXCHANGE_ALERT_MONTHS: 3,
   // 「個体」として数える幼虫の状態
@@ -8,5 +9,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.7.0 (設定の変更)'
+  APP_VERSION: '0.9.0 (Password を自分で変える)'
 };

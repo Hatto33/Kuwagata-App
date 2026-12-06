@@ -6,7 +6,7 @@
   'use strict';
 
   var CFG = window.KUWAGATA_CONFIG || {};
-  var LS = { url: 'kw.url', key: 'kw.key', theme: 'kw.theme', cache: 'kw.cache', recent: 'kw.recent', undo: 'kw.undo' };
+  var LS = { url: 'kw.url', user: 'kw.user', key: 'kw.key', theme: 'kw.theme', cache: 'kw.cache', recent: 'kw.recent', undo: 'kw.undo' };
 
   /* ---------- 保存 ---------- */
   var store = {
@@ -173,19 +173,19 @@
   function isActiveLarva(l) { return (CFG.ACTIVE_LARVA_STATES || []).indexOf(l.state) >= 0; }
 
   function load() {
-    var url = store.get(LS.url), key = store.get(LS.key);
+    var url = endpointUrl(), key = store.get(LS.key);
     if (!url || !key) { S.status = 'nokey'; render(); return Promise.resolve(); }
     S.status = S.data ? S.status : 'loading';
     render();
     return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: key, action: 'read' })
+      body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'read' })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) {
         if (d && d.error === 'unauthorized') {
           store.del(LS.key); store.del(LS.cache);
-          S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。';
+          S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。';
         } else {
           S.status = S.data ? 'offline' : 'error'; S.errorText = '窓口がエラーを返しました。';
         }
@@ -242,17 +242,23 @@
     }).join('') + '</div>';
   }
 
+  /* 窓口の URL: 端末に入れた値を優先。なければ config.js の既定値(Password だけ入れればよい) */
+  function endpointUrl() { return store.get(LS.url) || CFG.DEFAULT_URL || ''; }
+
   /* ---------- 画面: 初回の接続 ---------- */
   function viewLogin() {
     var url = store.get(LS.url) || '';
     return '<main class="screen no-nav">' +
-      '<div class="head"><div><span class="sub">はじめに</span><h1>接続</h1></div></div>' +
-      '<p class="muted">スプレッドシートにつなぎます。窓口の URL と Password は、この iPhone にだけ保存されます。</p>' +
+      '<div class="head"><div><span class="sub">はじめに</span><h1>ログイン</h1></div></div>' +
+      '<p class="muted">ID と Password を入れてください。' + (CFG.DEFAULT_URL ? '' : '窓口の URL も必要です。') + 'この iPhone にだけ保存されます。</p>' +
       (S.loginError ? '<p class="error" role="alert">' + esc(S.loginError) + '</p>' : '') +
       '<form class="form" data-form="login" autocomplete="off">' +
-      '<label>窓口の URL(「/exec」で終わる)<input name="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(url) + '" required></label>' +
+      (CFG.DEFAULT_URL
+        ? '<details class="muted"><summary>窓口の URL を変える</summary><label>窓口の URL(「/exec」で終わる)<input name="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="空のままなら、いつもの窓口" value="' + esc(url) + '"></label></details>'
+        : '<label>窓口の URL(「/exec」で終わる)<input name="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(url) + '" required></label>') +
+      '<label>ID<input name="user" type="text" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" maxlength="30" value="' + esc(store.get(LS.user) || '') + '" required></label>' +
       '<label>Password<input name="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" required></label>' +
-      '<button class="btn primary block" type="submit">接続する</button>' +
+      '<button class="btn primary block" type="submit">ログイン</button>' +
       '</form></main>';
   }
 
@@ -674,11 +680,20 @@
       listFold('species', '種', D.raw.species, function (x) { return x.name + '(' + x.code + ')'; }, function (x) { return x.code; }) +
       listFold('lines', 'ライン', D.lines, function (l) { return l.code + (l.desc ? ' ' + l.desc : ''); }, function (l) { return l.code; }) +
       '</div><p class="small muted">項目を押すと、中身が開きます。足す・消すは、すぐ反映されます。使われている項目は、消せません。名前を直したいときは、新しく足してから、古いほうを消してください。</p></div>' +
+      '<div class="group"><h2>アカウント</h2><div class="rows">' +
+      '<div><span>ID</span><span class="muted">' + esc(store.get(LS.user) || '—') + '</span></div>' +
+      '<details class="fold" data-key="acct"' + openFold('acct') + '><summary><span>Password を変える</span>' + I.chev + '</summary>' +
+      '<form class="setadd" data-form="acct" autocomplete="off" novalidate>' +
+      '<div style="display:flex;gap:8px"><input name="newKey" type="password" placeholder="新しい Password(8文字以上)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64"><button type="button" class="btn" data-act="showpw" style="width:auto;white-space:nowrap">表示</button></div>' +
+      '<p class="error form-error" role="alert" hidden></p>' +
+      '<button class="btn primary" type="submit" data-label="Password を変える">Password を変える</button>' +
+      '<p class="hint">この端末は、新しい Password のままで使えます。ほかの端末は、ログアウトして、新しい Password で入れ直してください。</p></form></details>' +
+      '</div></div>' +
       '<div class="group"><h2>接続</h2><div class="rows">' +
       '<div><span>スプレッドシート</span><span><span class="dot" style="background:' + (S.status === 'ok' ? 'var(--teal)' : 'var(--alert)') + '"></span>' + (S.status === 'ok' ? '接続済み' : '前回のデータ') + '</span></div>' +
       '<div><span>最終更新</span><span class="muted">' + esc(fmtTime(S.updatedAt)) + '</span></div>' +
       '<button data-act="refresh"><span>いま読み込み直す</span>' + I.refresh + '</button>' +
-      '<button data-act="logout" style="color:var(--text)"><span>接続を解除(この端末の保存を消す)</span>' + I.chev + '</button>' +
+      '<button data-act="logout" style="color:var(--text)"><span>ログアウト(この端末の Password を消す)</span>' + I.chev + '</button>' +
       '</div></div>' +
       '<p class="small muted">バージョン ' + esc(CFG.APP_VERSION || '') + '</p>' +
       '</main>' + nav('settings');
@@ -692,7 +707,7 @@
     return '<main class="screen no-nav"><div class="head"><div><h1>クワガタ管理</h1></div></div>' +
       '<p class="error" role="alert">' + esc(S.errorText || '読み込めませんでした。') + '</p>' +
       '<button class="btn primary block" data-act="refresh">もう一度読み込む</button>' +
-      '<button class="btn block" data-act="logout">接続をやり直す</button></main>';
+      '<button class="btn block" data-act="logout">ログインし直す</button></main>';
   }
 
   /* ---------- 記録(書き込み) ---------- */
@@ -757,12 +772,12 @@
   }
   /* 設定の変更(ボタンから直接)。成功したら読み直して、開いていた項目はそのまま */
   function settingAction(btn, op, data, confirmText, okMsg) {
-    var url = store.get(LS.url), key = store.get(LS.key);
+    var url = endpointUrl(), key = store.get(LS.key);
     if (!url || !key) return;
     if (confirmText && !window.confirm(confirmText)) return;
     btn.disabled = true;
     var rid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: key, action: 'write', op: op, reqId: rid, data: data }) })
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: op, reqId: rid, data: data }) })
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d && d.ok) {
           S.open = [].slice.call(document.querySelectorAll('details.fold[open]')).map(function (x) { return x.getAttribute('data-key'); });
@@ -771,13 +786,13 @@
           return;
         }
         btn.disabled = false;
-        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。'; render(true); return; }
+        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
         showToast(d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。シートを確かめてください。');
       }).catch(function () { btn.disabled = false; showToast('通信が途切れました。もう一度試してください。'); });
   }
 
   function doUndo(btn) {
-    var u = lastUndo(), url = store.get(LS.url), key = store.get(LS.key);
+    var u = lastUndo(), url = endpointUrl(), key = store.get(LS.key);
     if (!u || !url || !key) return;
     if (!window.confirm(u.text + '\nこの記録を取り消します(シートの行を空にします)。よろしいですか?')) return;
     if (!u.rid) { u.rid = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); store.set(LS.undo, JSON.stringify(u)); }
@@ -786,7 +801,7 @@
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: key, action: 'write', op: 'undo', reqId: u.rid, data: u.undo })
+      body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: 'undo', reqId: u.rid, data: u.undo })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.ok) {
         store.del(LS.undo);
@@ -796,7 +811,7 @@
         return;
       }
       back();
-      if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。'; render(true); return; }
+      if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
       showToast(d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。シートを確かめてください。');
     }).catch(function () { back(); showToast('通信が途切れました。もう一度押しても、二重には処理されません。'); });
   }
@@ -1095,7 +1110,7 @@
   }
 
   function submitWrite(form) {
-    var url = store.get(LS.url), key = store.get(LS.key), job;
+    var url = endpointUrl(), key = store.get(LS.key), job;
     formError(form, '');
     try { var kd = form.getAttribute('data-form'); job = kd === 'rec' ? collectRec(form) : kd === 'astate' ? collectAstate(form) : kd === 'lstate' ? collectLstate(form) : kd === 'setting' ? collectSetting(form) : collectNew(form); }
     catch (err) { formError(form, err.message); return; }
@@ -1103,17 +1118,44 @@
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: key, action: 'write', op: job.op, reqId: formReqId(form, job), data: job.data })
+      body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: job.op, reqId: formReqId(form, job), data: job.data })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.ok) { S.reqId = null; afterWrite(job, d.result || {}); return; }
       busy(form, false);
       if (d && d.error === 'unauthorized') {
-        store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。'; render(true); return;
+        store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return;
       }
       formError(form, d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。シートを確かめてから、もう一度試してください。');
     }).catch(function () {
       busy(form, false);
       formError(form, '通信が途切れました。もう一度「' + (form.querySelector('button[type=submit]').getAttribute('data-label') || '記録する') + '」を押しても、二重には記録されません。');
+    });
+  }
+
+  /* Password を変える。成功したら、この端末にも新しい Password を入れ直す(この端末は、そのまま使える) */
+  function changePassword(form) {
+    var nk = form.elements.newKey.value;
+    formError(form, '');
+    if (nk.length < 8) { formError(form, 'Password は8文字以上です。'); return; }
+    if (nk !== nk.trim()) { formError(form, 'Password の前後に、空白は入れられません。'); return; }
+    busy(form, true);
+    fetch(endpointUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ user: store.get(LS.user) || '', key: store.get(LS.key), action: 'write', op: 'account_password', reqId: reqId(), data: { newKey: nk } })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      busy(form, false);
+      if (d && d.ok) {
+        store.set(LS.key, nk); form.reset();
+        var det = form.closest('details'); if (det) det.open = false;
+        showToast('Password を変えました。ほかの端末は、入れ直してください。');
+        return;
+      }
+      if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
+      formError(form, d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。もう一度試してください。');
+    }).catch(function () {
+      busy(form, false);
+      formError(form, '通信が途切れました。変わったかどうか分からないときは、いまの Password と新しい Password の両方で、ログインを試してください。');
     });
   }
 
@@ -1232,6 +1274,10 @@
     else if (act === 'selmode') { F.select = !F.select; render(); }
     else if (act === 'toggle') { var ti = S.sel.indexOf(v); if (ti >= 0) S.sel.splice(ti, 1); else S.sel.push(v); refreshSelectUI(); }
     else if (act === 'selclear') { S.sel = []; refreshSelectUI(); }
+    else if (act === 'showpw') {
+      var pi = t.parentNode.querySelector('input'); var shown = pi.type === 'text';
+      pi.type = shown ? 'password' : 'text'; t.textContent = shown ? '表示' : '隠す';
+    }
     else if (act === 'selall') {
       var vis = filteredLarvae().filter(isActiveLarva).map(function (x) { return x.id; });
       var all = vis.every(function (id) { return S.sel.indexOf(id) >= 0; });
@@ -1249,7 +1295,7 @@
     }
     else if (act === 'theme') { store.set(LS.theme, v); applyTheme(); render(); }
     else if (act === 'logout') {
-      if (window.confirm('この端末に保存した URL・Password・データを消します。よろしいですか?')) {
+      if (window.confirm('ログアウトします。この端末に保存した Password とデータを消します。よろしいですか?')) {
         store.del(LS.key); store.del(LS.url); store.del(LS.cache);
         S.data = null; S.status = 'nokey'; S.loginError = ''; location.hash = '#/'; render();
       }
@@ -1278,14 +1324,18 @@
     var f = e.target;
     var kind = f && f.getAttribute ? f.getAttribute('data-form') : null;
     if (kind === 'rec' || kind === 'new' || kind === 'astate' || kind === 'lstate' || kind === 'setting') { e.preventDefault(); submitWrite(f); return; }
+    if (kind === 'acct') { e.preventDefault(); changePassword(f); return; }
     if (kind !== 'login') return;
     e.preventDefault();
-    var url = str(f.elements.url.value), key = f.elements.key.value;
+    var url = str(f.elements.url.value), key = f.elements.key.value, user = str(f.elements.user.value);
+    if (!url && CFG.DEFAULT_URL) url = CFG.DEFAULT_URL;
     if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[^/]+\/exec$/.test(url)) {
       S.loginError = 'URL の形が違います。「https://script.google.com/macros/s/…/exec」の形です。'; render(); return;
     }
+    if (!user) { S.loginError = 'ID を入れてください。'; render(); return; }
     if (key.length < 8) { S.loginError = 'Password は8文字以上です。'; render(); return; }
-    store.set(LS.url, url); store.set(LS.key, key); S.loginError = ''; S.status = 'loading'; load();
+    if (url === CFG.DEFAULT_URL) store.del(LS.url); else store.set(LS.url, url);
+    store.set(LS.user, user); store.set(LS.key, key); S.loginError = ''; S.status = 'loading'; load();
   });
 
   window.addEventListener('hashchange', function () { render(true); });
@@ -1293,7 +1343,7 @@
   /* アプリに戻ったとき、前回の読み込みから3分以上たっていれば、静かに読み直す(入力中の画面は作り直さない) */
   var loadingNow = false;
   function resumeLoad() {
-    if (loadingNow || S.status === 'nokey' || !S.data || !store.get(LS.url) || !store.get(LS.key)) return;
+    if (loadingNow || S.status === 'nokey' || !S.data || !endpointUrl() || !store.get(LS.key)) return;
     if (S.updatedAt && Date.now() - S.updatedAt.getTime() < 180000 && !S.fromCache) return;
     loadingNow = true;
     load().then(function () { loadingNow = false; }, function () { loadingNow = false; });
@@ -1310,7 +1360,7 @@
     } catch (e) { /* 無視 */ }
 
     loadCache();
-    if (!store.get(LS.url) || !store.get(LS.key)) { S.status = 'nokey'; render(); }
+    if (!endpointUrl() || !store.get(LS.key)) { S.status = 'nokey'; render(); }
     else { render(); load(); }
 
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
