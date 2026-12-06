@@ -177,7 +177,8 @@ details.card[open] summary svg { transform: rotate(180deg); }
 
 /* 記録 */
 .form select { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); padding: 0 12px; color: var(--text); font-size: 16px; appearance: none; -webkit-appearance: none; width: 100%; }
-.form input[type="date"] { min-width: 0; width: 100%; }
+.form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; inline-size: 100%; width: 100%; max-width: 100%; min-width: 0; min-inline-size: 0; text-align: left; }
+.form input[type="date"]::-webkit-date-and-time-value { text-align: left; min-width: 0; }
 .form .hint { font-size: 11px; color: var(--muted); }
 .form .btn[disabled], .btn[disabled] { opacity: .45; }
 .form-error[hidden] { display: none; }
@@ -208,3 +209,19 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 .form select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
+
+/* 設定: 開閉できる選択肢 */
+.rows > details { border-bottom: 1px solid var(--line); }
+.rows > :last-child { border-bottom: 0; }
+.fold > summary { min-height: 52px; padding: 8px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary > span:first-child { flex: 1; }
+.fold > summary > svg { flex: 0 0 auto; color: var(--muted); transition: transform .15s; }
+.fold[open] > summary > svg { transform: rotate(90deg); }
+.fold-body { padding: 2px 14px 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface2); font-size: 13px; }
+.fold-body .fl { width: 100%; display: flex; gap: 12px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); }
+.fold-body .fl:first-child { border-top: 0; }
+.fold-body .fl b { flex: 0 0 64px; font-size: 14px; }
+.fold-body .fl span { font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .fold > summary > svg { transition: none; } }

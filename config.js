@@ -6,7 +6,7 @@ window.KUWAGATA_CONFIG = {
   // 「個体」として数える幼虫の状態
   ACTIVE_LARVA_STATES: ['卵', '幼虫', '蛹'],
   // 成虫として数える状態
-  ACTIVE_ADULT_STATES: ['生存'],
+  ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.2.1 (記録できます)'
+  APP_VERSION: '0.5.1 (ライン画面)'
 };

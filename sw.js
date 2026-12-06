@@ -1,6 +1,6 @@
 // アプリの外側(画面の部品)だけをキャッシュする。
 // 飼育データ(Apps Script への通信)は、ここでは扱わない。
-const CACHE = 'kuwagata-shell-v3';
+const CACHE = 'kuwagata-shell-v5';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -23,7 +23,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return; // 外部(Apps Script、フォント)は素通し
   // 新しい版を優先し、つながらないときだけ保存済みを使う
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
