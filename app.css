@@ -225,3 +225,19 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 .fold-body .fl b { flex: 0 0 64px; font-size: 14px; }
 .fold-body .fl span { font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .fold > summary > svg { transition: none; } }
+
+/* 設定の変更 */
+.chip.rm { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; }
+.chip.rm .x { width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.chip.rm .x:active { background: var(--line); }
+.setadd, .setrow { display: flex; flex-direction: column; gap: 8px; }
+.setadd { padding: 0 14px 14px; border-top: 1px solid var(--line); padding-top: 12px; margin: 0; }
+.setadd input, .setadd select, .setrow input, .throw input { min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); padding: 0 12px; color: var(--text); font-size: 16px; width: 100%; box-sizing: border-box; }
+.setadd select { appearance: none; -webkit-appearance: none; }
+.setrow label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.throw { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 6px 8px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line); }
+.throw > b { grid-column: 1 / -1; font-size: 15px; }
+.throw label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.throw .u { display: none; }
+.throw .btn { grid-column: auto; min-height: 44px; padding: 0 14px; }
+.throw .form-error, .setadd .form-error, .setrow .form-error { grid-column: 1 / -1; margin: 0; }

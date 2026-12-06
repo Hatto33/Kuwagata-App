@@ -93,7 +93,7 @@
     sel: [],               // 記録のために選んだ幼虫 ID
     reqId: null            // 二重送信を防ぐ番号
   };
-  var F = { tab: 'larva', place: '', astate: '', sort: 'old', asort: 'id', q: '', ended: false, select: false }; // 一覧の絞り込み
+  var F = { tab: 'larva', sp: '', place: '', astate: '', sort: 'old', asort: 'id', q: '', ended: false, select: false }; // 一覧の絞り込み
 
   function prepare(d) {
     var st = d.settings || {};
@@ -331,6 +331,7 @@
     var rows = D.larvae.filter(function (l) {
       if (!F.ended && !isActiveLarva(l)) return false;
       if (F.place && l.place !== F.place) return false;
+      if (F.sp && l.sp !== F.sp) return false;
       if (q && (l.id + ' ' + l.line + ' ' + l.note + ' ' + l.place).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
@@ -384,7 +385,7 @@
   function listResults() {
     var D = S.data, q = F.q.toLowerCase(), rows;
     if (F.tab === 'adult') {
-      rows = D.adults.filter(function (a) { return (!F.astate || a.state === F.astate) && (!q || (a.id + ' ' + a.line + ' ' + a.note).toLowerCase().indexOf(q) >= 0); })
+      rows = D.adults.filter(function (a) { return (!F.astate || a.state === F.astate) && (!F.sp || a.sp === F.sp) && (!q || (a.id + ' ' + a.line + ' ' + a.note).toLowerCase().indexOf(q) >= 0); })
         .sort(function (a, b) {
           if (F.asort === 'sp') { var x = spLabel(a.sp), y = spLabel(b.sp); if (x !== y) return x < y ? -1 : 1; }
           else if (F.asort === 'size') { var d = (b.size == null ? -1 : b.size) - (a.size == null ? -1 : a.size); if (d) return d; }
@@ -393,7 +394,7 @@
       return rows.length ? '<div class="list">' + rows.map(adultRow).join('') + '</div>' : '<p class="empty">該当する成虫はありません。</p>';
     }
     if (F.tab === 'set') {
-      rows = D.sets.filter(function (s) { return !q || (s.id + ' ' + s.lineIdea + ' ' + s.m + ' ' + s.f + ' ' + s.note).toLowerCase().indexOf(q) >= 0; })
+      rows = D.sets.filter(function (s) { return (!F.sp || s.sp === F.sp) && (!q || (s.id + ' ' + s.lineIdea + ' ' + s.m + ' ' + s.f + ' ' + s.note).toLowerCase().indexOf(q) >= 0); })
         .sort(function (a, b) { return a.id < b.id ? -1 : 1; });
       return rows.length ? '<div class="list">' + rows.map(setRow).join('') + '</div>' : '<p class="empty">該当する産卵セットはありません。</p>';
     }
@@ -405,7 +406,7 @@
   function viewList() {
     var D = S.data;
     var counts = {};
-    D.larvae.forEach(function (l) { if (F.ended || isActiveLarva(l)) counts[l.place] = (counts[l.place] || 0) + 1; });
+    D.larvae.forEach(function (l) { if ((F.ended || isActiveLarva(l)) && (!F.sp || l.sp === F.sp)) counts[l.place] = (counts[l.place] || 0) + 1; });
     var total = Object.keys(counts).reduce(function (s, k) { return s + counts[k]; }, 0);
     var tabBtn = function (v, label) { return '<button data-act="tab" data-v="' + v + '" aria-pressed="' + (F.tab === v) + '">' + label + '</button>'; };
     var pills = '';
@@ -420,20 +421,30 @@
     }
     if (F.tab === 'adult') {
       var ac = {};
-      D.adults.forEach(function (a) { ac[a.state] = (ac[a.state] || 0) + 1; });
+      var adultsSp = D.adults.filter(function (a) { return !F.sp || a.sp === F.sp; });
+      adultsSp.forEach(function (a) { ac[a.state] = (ac[a.state] || 0) + 1; });
       var order = (D.raw.adultStates || []).slice();
       Object.keys(ac).forEach(function (k) { if (k && order.indexOf(k) < 0) order.push(k); });
       pills = '<div class="pills" role="group" aria-label="状態で絞り込み">' +
-        '<button class="pill" data-act="astate" data-v="" aria-pressed="' + (!F.astate) + '">すべて<span class="n">' + D.adults.length + '</span></button>' +
+        '<button class="pill" data-act="astate" data-v="" aria-pressed="' + (!F.astate) + '">すべて<span class="n">' + adultsSp.length + '</span></button>' +
         order.filter(function (k) { return ac[k]; }).map(function (k) {
           return '<button class="pill" data-act="astate" data-v="' + esc(k) + '" aria-pressed="' + (F.astate === k) + '">' + esc(k) + '<span class="n">' + ac[k] + '</span></button>';
         }).join('') + '</div>';
     }
+    var spItems = (D.raw.species || []).map(function (x) { return x.code; });
+    D.larvae.concat(D.adults, D.sets).forEach(function (x) { if (x.sp && spItems.indexOf(x.sp) < 0) spItems.push(x.sp); });
+    var spPool = F.tab === 'adult' ? D.adults : F.tab === 'set' ? D.sets : D.larvae.filter(function (l) { return F.ended || isActiveLarva(l); });
+    var spPills = spItems.length > 1 ? '<div class="pills" role="group" aria-label="種で絞り込み">' +
+      '<button class="pill" data-act="sp" data-v="" aria-pressed="' + (!F.sp) + '">すべての種<span class="n">' + spPool.length + '</span></button>' +
+      spItems.map(function (c) {
+        var n = spPool.filter(function (x) { return x.sp === c; }).length;
+        return n || F.sp === c ? '<button class="pill" data-act="sp" data-v="' + esc(c) + '" aria-pressed="' + (F.sp === c) + '">' + esc(spLabel(c)) + '<span class="n">' + n + '</span></button>' : '';
+      }).join('') + '</div>' : '';
     var tools = '<div class="tools"><input class="field" type="search" data-input="q" placeholder="IDやラインで探す" value="' + esc(F.q) + '" aria-label="検索" autocapitalize="off">' +
       (F.tab === 'larva'
-        ? '<select class="field" data-change="sort" aria-label="並べ替え" style="flex:0 0 auto;width:auto"><option value="old"' + (F.sort === 'old' ? ' selected' : '') + '>前回交換が古い順</option><option value="id"' + (F.sort === 'id' ? ' selected' : '') + '>ID順</option><option value="sp"' + (F.sort === 'sp' ? ' selected' : '') + '>種順</option><option value="weight"' + (F.sort === 'weight' ? ' selected' : '') + '>体重が重い順</option></select>'
+        ? '<select class="field" data-change="sort" aria-label="並べ替え" style="flex:0 0 auto;width:auto"><option value="old"' + (F.sort === 'old' ? ' selected' : '') + '>前回交換が古い順</option><option value="id"' + (F.sort === 'id' ? ' selected' : '') + '>ID順</option><option value="weight"' + (F.sort === 'weight' ? ' selected' : '') + '>体重が重い順</option></select>'
         : F.tab === 'adult'
-        ? '<select class="field" data-change="sort" aria-label="並べ替え" style="flex:0 0 auto;width:auto"><option value="id"' + (F.asort === 'id' ? ' selected' : '') + '>ID順</option><option value="sp"' + (F.asort === 'sp' ? ' selected' : '') + '>種順</option><option value="size"' + (F.asort === 'size' ? ' selected' : '') + '>サイズが大きい順</option></select>'
+        ? '<select class="field" data-change="sort" aria-label="並べ替え" style="flex:0 0 auto;width:auto"><option value="id"' + (F.asort === 'id' ? ' selected' : '') + '>ID順</option><option value="size"' + (F.asort === 'size' ? ' selected' : '') + '>サイズが大きい順</option></select>'
         : '') + '</div>' +
       (F.tab === 'larva' ? '<div class="pills"><button class="pill" data-act="ended" aria-pressed="' + F.ended + '">死亡・羽化・譲渡も表示</button><button class="pill" data-act="selmode" aria-pressed="' + F.select + '">選んで記録</button></div>' : '');
 
@@ -442,7 +453,7 @@
       '<div class="head"><div><h1>一覧</h1><span class="sub">幼虫 ' + D.larvae.filter(isActiveLarva).length + ' / 成虫 ' + D.adults.length + ' / 産卵セット ' + D.sets.length + '</span></div>' + refreshBtn() + '</div>' +
       notice() +
       '<div class="seg" role="group" aria-label="種類">' + tabBtn('larva', '幼虫') + tabBtn('adult', '成虫') + tabBtn('set', '産卵セット') + '</div>' +
-      pills + tools +
+      spPills + pills + tools +
       '<div id="list-results">' + listResults() + '</div>' +
       '</main>' + (selOn ? '<div id="bar-slot">' + barHtml() + '</div>' : nav('list'));
   }
@@ -588,6 +599,58 @@
   }
 
   /* ---------- 画面: 設定 ---------- */
+  /* ----- 設定の変更 ----- */
+  function openFold(key) { return (S.open || []).indexOf(key) >= 0 ? ' open' : ''; }
+  function listFold(list, label, items, show, keyOf) {
+    keyOf = keyOf || function (v) { return v; };
+    var D = S.data;
+    var chips = (items || []).map(function (it) {
+      return '<span class="chip rm">' + esc(show(it)) + '<button type="button" class="x" data-act="setdel" data-list="' + list + '" data-v="' + esc(keyOf(it)) + '" aria-label="' + esc(show(it)) + ' を消す">×</button></span>';
+    }).join('') || '<span class="muted">まだありません</span>';
+    var f = function (name, ph, extra) { return '<input name="' + name + '" placeholder="' + esc(ph) + '" autocomplete="off" autocapitalize="off"' + (extra || '') + '>'; };
+    var fields = list === 'bloodlines' ? f('code', 'コード(英数字)', ' maxlength="8"') + f('meaning', '意味(任意)', ' maxlength="40"')
+      : list === 'species' ? f('code', 'コード(英数字)', ' maxlength="6"') + f('name', '和名', ' maxlength="40"') + f('latin', '学名(任意)', ' maxlength="80"')
+      : list === 'lines' ? f('code', 'ライン記号(英数字)', ' maxlength="10"') + sel('sp', (D.raw.species || []).map(function (x) { return [x.code, x.name]; }), '', '種を選ぶ') + f('desc', '内容(任意)', ' maxlength="60"') + f('note', '備考(任意)', ' maxlength="100"')
+      : list === 'capacities' ? f('value', '容量 cc(例 1400)', ' inputmode="numeric"')
+      : f('value', list === 'places' ? '新しい置き場所' : '新しい菌糸', ' maxlength="40"');
+    return '<details class="fold" data-key="' + list + '"' + openFold(list) + '><summary><span>' + label + '</span><span class="muted">' + (items || []).length + ' 件</span>' + I.chev + '</summary>' +
+      '<div class="fold-body">' + chips + '</div>' +
+      '<form class="setadd" data-form="setting" data-op="setting_add" data-list="' + list + '" autocomplete="off" novalidate>' + fields +
+      '<p class="error form-error" role="alert" hidden></p>' +
+      '<button class="btn" type="submit" data-label="足す">足す</button></form></details>';
+  }
+  function alertsHtml() {
+    var D = S.data, al = D.alerts || {}, th = al.thresholds || [];
+    var byPlace = {};
+    th.forEach(function (t) { byPlace[t.place] = t; });
+    var names = (D.places || []).slice();
+    th.forEach(function (t) { if (names.indexOf(t.place) < 0) names.push(t.place); });
+    var seg = function (v, label) { return '<button type="button" data-act="mailon" data-v="' + v + '" aria-pressed="' + (al.enabled === (v === 'ON')) + '">' + label + '</button>'; };
+    var thRows = names.map(function (n) {
+      var t = byPlace[n];
+      return '<form class="throw" data-form="setting" data-op="setting_threshold" data-place="' + esc(n) + '" autocomplete="off" novalidate>' +
+        '<b>' + esc(n) + '</b>' +
+        '<label>下限 ℃<input name="lower" inputmode="decimal" value="' + (t ? esc(g1(t.lower)) : '') + '" placeholder="—" aria-label="' + esc(n) + ' の下限"></label>' +
+        '<label>上限 ℃<input name="upper" inputmode="decimal" value="' + (t ? esc(g1(t.upper)) : '') + '" placeholder="—" aria-label="' + esc(n) + ' の上限"></label>' +
+        '<span class="u">℃</span><button class="btn" type="submit" data-label="保存">保存</button>' +
+        (t ? '<button class="btn" type="button" data-act="thdel" data-v="' + esc(n) + '" aria-label="' + esc(n) + ' の設定を消す">消す</button>' : '') +
+        '<p class="error form-error" role="alert" hidden></p></form>';
+    }).join('');
+    return '<section class="card form">' +
+      '<div class="section-title"><b>メール通知</b><span class="small muted">いまは ' + (al.enabled == null ? '—' : al.enabled ? 'ON' : 'OFF') + '</span></div>' +
+      '<div class="seg" role="group" aria-label="メール通知">' + seg('ON', 'ON') + seg('OFF', 'OFF') + '</div>' +
+      '<form class="setrow" data-form="setting" data-op="setting_value" data-key="interval" autocomplete="off" novalidate>' +
+      '<label>同じ警告の間隔(時間)<input name="value" inputmode="numeric" value="' + (al.intervalHours != null && isFinite(al.intervalHours) ? esc(al.intervalHours) : '') + '"></label>' +
+      '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
+      '<form class="setrow" data-form="setting" data-op="setting_value" data-key="email" autocomplete="off" novalidate>' +
+      '<label>通知先メール<span class="hint">' + (al.hasEmail ? '登録あり(アドレスは表示しません)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
+      '<input name="value" type="text" inputmode="email" autocapitalize="off" placeholder="新しいアドレス" maxlength="200"></label>' +
+      '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
+      '</section>' +
+      '<section class="card form"><div class="section-title"><b>場所ごとの温度</b><span class="small muted">下限〜上限</span></div>' + thRows +
+      '<p class="hint">空にして「保存」はできません。やめるときは「消す」を押します。</p></section>';
+  }
+
   function viewSettings() {
     var D = S.data, mode = store.get(LS.theme) || 'auto';
     var seg = function (v, label) { return '<button data-act="theme" data-v="' + v + '" aria-pressed="' + (mode === v) + '">' + label + '</button>'; };
@@ -602,18 +665,15 @@
       '<div class="group"><h2>表示</h2><div class="card" style="display:flex;flex-direction:column;gap:10px"><b>テーマ</b>' +
       '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
       '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
-      '<div class="group"><h2>温度の通知(読み取りのみ)</h2><div class="rows">' +
-      '<div><span>通知</span><span>' + (D.alerts.enabled == null ? '—' : D.alerts.enabled ? 'ON' : 'OFF') + '</span></div>' +
-      '<div><span>同じ警告の間隔</span><span>' + (D.alerts.intervalHours != null ? D.alerts.intervalHours + ' 時間' : '—') + '</span></div>' +
-      th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') +
-      '</div><p class="small muted">変えるときは、スプレッドシートの「設定」シートで。</p></div>' +
-      '<div class="group"><h2>選択肢(読み取りのみ)</h2><div class="rows">' +
-      fold('置き場所', D.places, chips(D.places)) +
-      fold('菌糸ビンの種類', D.raw.media, chips(D.raw.media)) +
-      fold('ビンの容量', D.raw.capacities, chips((D.raw.capacities || []).map(function (c) { return c + ' cc'; }))) +
-      fold('血統コード', D.raw.bloodlines, (D.raw.bloodlines || []).map(function (b) { return '<div class="fl"><b>' + esc(b.code) + '</b><span class="muted">' + esc(b.meaning || '') + '</span></div>'; }).join('')) +
-      fold('種', D.raw.species, chips((D.raw.species || []).map(function (s) { return s.name; }))) +
-      '</div><p class="small muted">項目を押すと、中身が開きます。変えるときは、スプレッドシートの「設定」シートで。</p></div>' +
+      '<div class="group"><h2>温度の通知</h2>' + alertsHtml() + '</div>' +
+      '<div class="group"><h2>選択肢</h2><div class="rows">' +
+      listFold('places', '置き場所', D.places, function (v) { return v; }) +
+      listFold('media', '菌糸ビンの種類', D.raw.media, function (v) { return v; }) +
+      listFold('capacities', 'ビンの容量', D.raw.capacities, function (c) { return c + ' cc'; }) +
+      listFold('bloodlines', '血統コード', D.raw.bloodlines, function (b) { return b.code + (b.meaning ? ' ' + b.meaning : ''); }, function (b) { return b.code; }) +
+      listFold('species', '種', D.raw.species, function (x) { return x.name + '(' + x.code + ')'; }, function (x) { return x.code; }) +
+      listFold('lines', 'ライン', D.lines, function (l) { return l.code + (l.desc ? ' ' + l.desc : ''); }, function (l) { return l.code; }) +
+      '</div><p class="small muted">項目を押すと、中身が開きます。足す・消すは、すぐ反映されます。使われている項目は、消せません。名前を直したいときは、新しく足してから、古いほうを消してください。</p></div>' +
       '<div class="group"><h2>接続</h2><div class="rows">' +
       '<div><span>スプレッドシート</span><span><span class="dot" style="background:' + (S.status === 'ok' ? 'var(--teal)' : 'var(--alert)') + '"></span>' + (S.status === 'ok' ? '接続済み' : '前回のデータ') + '</span></div>' +
       '<div><span>最終更新</span><span class="muted">' + esc(fmtTime(S.updatedAt)) + '</span></div>' +
@@ -695,6 +755,27 @@
       '<p class="hint" style="margin-top:8px">シートの行を空にします。置き場所は、元の場所に戻します。シートで直接直した行は、取り消せません。</p>' +
       '</section></div>';
   }
+  /* 設定の変更(ボタンから直接)。成功したら読み直して、開いていた項目はそのまま */
+  function settingAction(btn, op, data, confirmText, okMsg) {
+    var url = store.get(LS.url), key = store.get(LS.key);
+    if (!url || !key) return;
+    if (confirmText && !window.confirm(confirmText)) return;
+    btn.disabled = true;
+    var rid = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: key, action: 'write', op: op, reqId: rid, data: data }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok) {
+          S.open = [].slice.call(document.querySelectorAll('details.fold[open]')).map(function (x) { return x.getAttribute('data-key'); });
+          showToast(okMsg);
+          load().then(function () { render(true); });
+          return;
+        }
+        btn.disabled = false;
+        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'Password が違います。もう一度入れてください。'; render(true); return; }
+        showToast(d && d.error === 'invalid' && d.message ? d.message : 'サーバーでエラーが出ました。シートを確かめてください。');
+      }).catch(function () { btn.disabled = false; showToast('通信が途切れました。もう一度試してください。'); });
+  }
+
   function doUndo(btn) {
     var u = lastUndo(), url = store.get(LS.url), key = store.get(LS.key);
     if (!u || !url || !key) return;
@@ -819,6 +900,26 @@
     if ((st === '死亡' || st === '譲渡') && !window.confirm(id + ' を「' + st + '」にします。一覧から外れます(あとで状態を戻せます)。よろしいですか?')) throw new Error('やめました。');
     return { op: 'larva_state', data: { id: id, state: st } };
   }
+  function collectSetting(form) {
+    var op = form.getAttribute('data-op'), el = form.elements, v = function (n) { return el[n] ? String(el[n].value).trim() : ''; };
+    if (op === 'setting_add') {
+      var list = form.getAttribute('data-list'), d = { list: list };
+      if (list === 'bloodlines') { d.code = v('code'); d.meaning = v('meaning'); if (!d.code) throw new Error('コードを入れてください。'); }
+      else if (list === 'species') { d.code = v('code'); d.name = v('name'); d.latin = v('latin'); if (!d.code || !d.name) throw new Error('コードと和名を入れてください。'); }
+      else if (list === 'lines') { d.code = v('code'); d.sp = v('sp'); d.desc = v('desc'); d.note = v('note'); if (!d.code) throw new Error('ライン記号を入れてください。'); if (!d.sp) throw new Error('種を選んでください。'); }
+      else { d.value = v('value'); if (!d.value) throw new Error('入れてください。'); }
+      return { op: op, data: d };
+    }
+    if (op === 'setting_threshold') {
+      var lo = v('lower').replace(',', '.'), up = v('upper').replace(',', '.');
+      if (lo === '' || up === '') throw new Error('下限と上限を入れてください。');
+      return { op: op, data: { place: form.getAttribute('data-place'), lower: lo, upper: up } };
+    }
+    var key = form.getAttribute('data-key');
+    if (key === 'interval' && v('value') === '') throw new Error('時間を入れてください。');
+    return { op: 'setting_value', data: { key: key, value: v('value') } };
+  }
+
   function collectAstate(form) {
     var st = form.elements.state.value;
     if (!st) throw new Error('状態を選んでください。');
@@ -985,16 +1086,24 @@
     b.textContent = on ? '送っています…' : (b.getAttribute('data-label') || '記録する');
   }
 
+  /* 設定の画面には、フォームがいくつもある。フォームごと・内容ごとに reqId を持つ(別のフォームの結果が返らないように) */
+  function formReqId(form, job) {
+    if (form.getAttribute('data-form') !== 'setting') return reqId();
+    var k = JSON.stringify(job);
+    if (form.__ridKey !== k) { form.__ridKey = k; form.__rid = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+    return form.__rid;
+  }
+
   function submitWrite(form) {
     var url = store.get(LS.url), key = store.get(LS.key), job;
     formError(form, '');
-    try { var kd = form.getAttribute('data-form'); job = kd === 'rec' ? collectRec(form) : kd === 'astate' ? collectAstate(form) : kd === 'lstate' ? collectLstate(form) : collectNew(form); }
+    try { var kd = form.getAttribute('data-form'); job = kd === 'rec' ? collectRec(form) : kd === 'astate' ? collectAstate(form) : kd === 'lstate' ? collectLstate(form) : kd === 'setting' ? collectSetting(form) : collectNew(form); }
     catch (err) { formError(form, err.message); return; }
     busy(form, true);
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: key, action: 'write', op: job.op, reqId: reqId(), data: job.data })
+      body: JSON.stringify({ key: key, action: 'write', op: job.op, reqId: formReqId(form, job), data: job.data })
     }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.ok) { S.reqId = null; afterWrite(job, d.result || {}); return; }
       busy(form, false);
@@ -1028,6 +1137,11 @@
       F.tab = 'larva'; F.ended = false; F.place = ''; F.q = '';
     } else if (op === 'add_adult') {
       to = '#/adult/' + encodeURIComponent(result.id || ''); msg = (result.id || '成虫') + ' を登録しました。';
+    } else if (op.indexOf('setting_') === 0) {
+      to = '#/settings';
+      msg = op === 'setting_add' ? '足しました。' : op === 'setting_threshold' ? '温度を保存しました。' :
+        (job.data.key === 'email' ? (result.set ? 'メールアドレスを保存しました。' : 'メールアドレスを消しました。') : '保存しました。');
+      S.open = [].slice.call(document.querySelectorAll('details.fold[open]')).map(function (x) { return x.getAttribute('data-key'); });
     } else if (op === 'larva_state') {
       to = '#/larva/' + encodeURIComponent(result.id || ''); msg = (result.id || '幼虫') + ' の状態を「' + (result.state || '') + '」にしました。';
       F.tab = 'larva';
@@ -1107,9 +1221,13 @@
     else if (act === 'tab') { F.tab = v; F.place = ''; F.astate = ''; F.q = ''; F.select = false; if (t.tagName !== 'A') { e.preventDefault(); render(); } else { setTimeout(render, 0); } }
     else if (act === 'place') { F.place = v; render(); }
     else if (act === 'astate') { F.astate = v; render(); }
-    else if (act === 'line') { e.preventDefault(); F.tab = 'larva'; F.place = ''; F.astate = ''; F.select = false; F.ended = false; F.q = v; location.hash = '#/list'; }
+    else if (act === 'sp') { F.sp = v; render(); }
+    else if (act === 'line') { e.preventDefault(); F.tab = 'larva'; F.sp = ''; F.place = ''; F.astate = ''; F.select = false; F.ended = false; F.q = v; location.hash = '#/list'; }
     else if (act === 'ended') { F.ended = !F.ended; render(); }
     else if (act === 'undo') { e.preventDefault(); doUndo(t); }
+    else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
+    else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
+    else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', 'メール通知を ' + v + ' にしました。'); }
     else if (act === 'start' || act === 'pick') { e.preventDefault(); if (act === 'pick') saveDraft(); else S.draft = null; F.select = true; F.tab = 'larva'; F.q = ''; location.hash = '#/list'; render(true); }
     else if (act === 'selmode') { F.select = !F.select; render(); }
     else if (act === 'toggle') { var ti = S.sel.indexOf(v); if (ti >= 0) S.sel.splice(ti, 1); else S.sel.push(v); refreshSelectUI(); }
@@ -1159,7 +1277,7 @@
   document.addEventListener('submit', function (e) {
     var f = e.target;
     var kind = f && f.getAttribute ? f.getAttribute('data-form') : null;
-    if (kind === 'rec' || kind === 'new' || kind === 'astate' || kind === 'lstate') { e.preventDefault(); submitWrite(f); return; }
+    if (kind === 'rec' || kind === 'new' || kind === 'astate' || kind === 'lstate' || kind === 'setting') { e.preventDefault(); submitWrite(f); return; }
     if (kind !== 'login') return;
     e.preventDefault();
     var url = str(f.elements.url.value), key = f.elements.key.value;
