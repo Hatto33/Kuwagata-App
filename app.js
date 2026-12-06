@@ -982,7 +982,7 @@
     if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[^/]+\/exec$/.test(url)) {
       S.loginError = 'URL の形が違います。「https://script.google.com/macros/s/…/exec」の形です。'; render(); return;
     }
-    if (key.length < 12) { S.loginError = 'Password は12文字以上です。'; render(); return; }
+    if (key.length < 8) { S.loginError = 'Password は8文字以上です。'; render(); return; }
     store.set(LS.url, url); store.set(LS.key, key); S.loginError = ''; S.status = 'loading'; load();
   });
 
