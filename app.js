@@ -168,7 +168,8 @@
 
     return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
-      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null };
+      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null,
+      digestSchedule: st.digestSchedule || null };
   }
 
   // 日付「2026/12/07」→ 入力欄の「2026-12-07」
@@ -774,11 +775,32 @@
       '<label>通知先メール<span class="hint">' + (al.emails && al.emails.length ? '登録中: ' + esc(al.emails.join(', ')) + '。' : al.hasEmail ? '登録あり(アドレスは窓口の更新後に表示されます)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
       '<input name="value" type="text" inputmode="email" autocapitalize="off" placeholder="新しいアドレス" maxlength="200"></label>' +
       '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
-      '<div class="setrow"><label>レポート<span class="hint">いまのまとめ(要対応・体重・内訳・今週の記録)を、通知先メールに送ります。</span></label>' +
-      '<button class="btn" type="button" data-act="digestmail">いま送る</button></div>' +
       '</section>' +
       '<section class="card form"><div class="section-title"><b>場所ごとの温度</b><span class="small muted">下限〜上限</span></div>' + thRows +
       '<p class="hint">空にして「保存」はできません。やめるときは「消す」を押します。</p></section>';
+  }
+
+  function digestSettingsHtml() {
+    var ds = S.data.digestSchedule;
+    var days = ['毎日', '日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'];
+    var seg = function (v, label) { return '<button type="button" data-act="digeston" data-v="' + v + '" aria-pressed="' + (!!ds && ds.enabled === (v === 'ON')) + '">' + label + '</button>'; };
+    var now = !ds ? '—' : ds.enabled ? (ds.weekday === '毎日' ? '毎日 ' : '毎週 ' + ds.weekday + ' ') + ds.hour + ' 時ごろ' : '止めています';
+    var dayOpts = days.map(function (x) { return '<option value="' + x + '"' + (ds && ds.weekday === x ? ' selected' : '') + '>' + x + '</option>'; }).join('');
+    var hourOpts = '';
+    for (var h = 0; h < 24; h++) hourOpts += '<option value="' + h + '"' + (ds && ds.hour === h ? ' selected' : '') + '>' + h + ' 時</option>';
+    var one = function (key, label, opts) {
+      return '<form class="setrow" data-form="setting" data-op="setting_value" data-key="' + key + '" autocomplete="off" novalidate>' +
+        '<label>' + label + '<select name="value" aria-label="' + label + '">' + opts + '</select></label>' +
+        '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>';
+    };
+    return '<section class="card form">' +
+      '<div class="section-title"><b>自動で送る</b><span class="small muted">いまは ' + now + '</span></div>' +
+      '<div class="seg" role="group" aria-label="自動送信">' + seg('ON', 'ON') + seg('OFF', 'OFF') + '</div>' +
+      one('digest_day', '曜日', dayOpts) + one('digest_hour', '時刻(日本時間)', hourOpts) +
+      '<p class="hint">「毎日」にすると、毎日送ります。メールは、その時刻の 0〜59 分の間に届きます。シートの「設定」でも、同じ値を変えられます。</p>' +
+      '<div class="setrow"><label>いま送る<span class="hint">いまのまとめ(要対応・体重・内訳・今週の記録)を、通知先メールに送ります。自動送信が OFF でも使えます。</span></label>' +
+      '<button class="btn" type="button" data-act="digestmail">いま送る</button></div>' +
+      '</section>';
   }
 
   function viewSettings() {
@@ -795,6 +817,7 @@
       '<div class="group"><h2>表示</h2><div class="card" style="display:flex;flex-direction:column;gap:10px"><b>テーマ</b>' +
       '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
       '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
+      '<div class="group"><h2>レポートメール</h2>' + digestSettingsHtml() + '</div>' +
       '<div class="group"><h2>温度の通知</h2>' + alertsHtml() + '</div>' +
       '<div class="group"><h2>選択肢</h2><div class="rows">' +
       listFold('places', '置き場所', D.places, function (v) { return v; }) +
@@ -1472,6 +1495,7 @@
     else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
     else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
     else if (act === 'digestmail') { e.preventDefault(); sendReport(t); }
+    else if (act === 'digeston') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'digest_on', value: v }, '', 'レポートの自動送信を ' + v + ' にしました。'); }
     else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', 'メール通知を ' + v + ' にしました。'); }
     else if (act === 'start' || act === 'pick') { e.preventDefault(); if (act === 'pick') saveDraft(); else S.draft = null; F.select = true; F.tab = 'larva'; F.q = ''; location.hash = '#/list'; render(true); }
     else if (act === 'selmode') { F.select = !F.select; render(); }
