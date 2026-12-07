@@ -93,7 +93,7 @@
     sel: [],               // 記録のために選んだ幼虫 ID
     reqId: null            // 二重送信を防ぐ番号
   };
-  var F = { tab: 'larva', sp: '', place: '', astate: '', sort: 'old', asort: 'id', q: '', ended: false, select: false }; // 一覧の絞り込み
+  var F = { tab: 'larva', sp: '', place: '', astate: '', sort: 'id', asort: 'id', q: '', ended: false, select: false }; // 一覧の絞り込み
 
   function prepare(d) {
     var st = d.settings || {};
