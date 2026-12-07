@@ -196,7 +196,7 @@ details.card[open] summary svg { transform: rotate(180deg); }
 .rowline .rl-main b { font-size: 14px; overflow-wrap: anywhere; }
 .rowline .rl-main .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowline input.w { width: 84px; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 0 8px; color: var(--text); font-size: 16px; text-align: right; }
-.qa { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.qa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .qa .btn { min-height: 44px; padding: 0 6px; }
 button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 .item.selectable[aria-pressed="true"] { border-color: var(--teal); background: var(--surface2); }
@@ -209,7 +209,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 .ab-top b { font-size: 18px; color: var(--teal); }
 .ab-links { display: flex; gap: 4px; }
 .ab-links button { background: none; border: 0; min-height: 36px; padding: 0 8px; font-size: 12px; color: var(--muted); text-decoration: underline; }
-.ab-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ab-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ab-btns .btn { min-height: 46px; padding: 0 6px; }
 #toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translate(-50%, 12px); max-width: 88%; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 30; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }

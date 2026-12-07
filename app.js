@@ -397,7 +397,6 @@
       '<button type="button" data-act="selall">表示中をすべて選ぶ</button>' + (n ? '<button type="button" data-act="selclear">解除</button>' : '') +
       '<button type="button" data-act="selmode">閉じる</button></span></div>' +
       '<div class="ab-btns"><button type="button" class="btn primary" data-act="go" data-v="exchange"' + d + '>交換</button>' +
-      '<button type="button" class="btn" data-act="go" data-v="weight"' + d + '>体重</button>' +
       '<button type="button" class="btn" data-act="go" data-v="move"' + d + '>置き場所</button></div></div></div>';
   }
   function refreshSelectUI() {
@@ -523,7 +522,6 @@
     rows.forEach(function (r) { if (r.weight != null) { prev = latest; latest = r; } });
     var diff = latest && prev ? latest.weight - prev.weight : null;
     var qa = isActiveLarva(l) ? '<div class="qa"><button type="button" class="btn" data-act="quick" data-v="exchange" data-id="' + esc(l.id) + '">交換</button>' +
-      '<button type="button" class="btn" data-act="quick" data-v="weight" data-id="' + esc(l.id) + '">体重</button>' +
       '<button type="button" class="btn" data-act="quick" data-v="move" data-id="' + esc(l.id) + '">置き場所</button></div>' : '';
     var chips = [spLabel(l.sp), l.state, l.place].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('');
 
@@ -941,7 +939,7 @@
     return '<main class="screen">' +
       '<div class="head"><div><h1>記録</h1><span class="sub">スプレッドシートに書き込みます</span></div></div>' + notice() +
       '<div class="group"><h2>幼虫の記録(個体を選んでから)</h2><div class="rows">' +
-      row('exchange', '交換') + row('weight', '体重だけ') + row('move', '置き場所の変更') + '</div>' +
+      row('exchange', '交換') + row('move', '置き場所の変更') + '</div>' +
       (n ? '<p class="small muted">選択中: ' + n + ' 頭(' + esc(S.sel.slice(0, 3).join('、')) + (n > 3 ? ' ほか' : '') + ')</p>' : '') + '</div>' +
       '<div class="group"><h2>登録</h2><div class="rows">' +
       lk('#/new/larvae', '幼虫を登録(割出)') + lk('#/new/adult', '成虫を登録') + lk('#/new/set', '産卵セットを登録') + '</div></div>' +
