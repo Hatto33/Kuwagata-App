@@ -149,7 +149,8 @@
       return {
         id: str(pick(r, '親ID')), sp: str(r['種']), sex: str(r['性別']), line: str(r['血統コード']),
         source: str(r['入手元']), got: str(r['入手日']), size: num(r['サイズ mm']), gen: str(r['累代']),
-        state: str(r['状態']), note: str(r['備考']), from: str(r['元の幼虫ID'])
+        state: str(r['状態']), note: str(r['備考']), from: str(r['元の幼虫ID']),
+        origin: str(r['産地']), bname: str(r['血統'])
       };
     }).filter(function (a) { return a.id; });
 
@@ -513,15 +514,10 @@
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(label) + '"><line x1="' + padX + '" y1="' + base + '" x2="' + (W - padX) + '" y2="' + base + '" stroke="var(--line)"/>' + line + dots + labels + '</svg>';
   }
 
-  /* 幼虫の「血統・産地」は、ラインシートの「内容」。成虫は、設定シートの血統コードの「意味」 */
+  /* 幼虫の「血統・産地」は、ラインシートの「内容」。成虫は、成虫シートの「血統」「産地」の列 */
   function lineDesc(D, code) {
     var hit = (D.lines || []).filter(function (x) { return x.code === code; })[0];
     return hit ? hit.desc : '';
-  }
-  function bloodlineLabel(D, code) {
-    if (!code) return '';
-    var hit = ((D.raw && D.raw.bloodlines) || []).filter(function (b) { return b.code === code; })[0];
-    return hit && hit.meaning ? code + ' · ' + hit.meaning : code;
   }
 
   function viewLarva(id) {
@@ -647,7 +643,8 @@
       [spLabel(a.sp), a.sex, a.state].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' +
       '<section class="card"><div class="section-title"><b>個体情報</b></div>' + kv([
         ['種別 / 学名', spLabel(a.sp), true],
-        ['血統・産地', bloodlineLabel(D, a.line), true],
+        a.bname ? ['血統', a.bname, true] : null,
+        a.origin ? ['産地', a.origin, true] : null,
         ['累代', a.gen], ['サイズ', a.size != null ? g1(a.size) + ' mm' : ''], ['入手元', a.source],
         ['入手日', a.got], ['元の幼虫', from, false, true], a.note ? ['備考', a.note, true] : null]) + '</section>' +
       (sets.length ? '<section class="card"><div class="section-title"><b>産卵セット</b></div><div class="linklist">' + sets.map(function (s) {
@@ -1158,6 +1155,8 @@
       lab('元の幼虫(羽化したとき)', sel('fromLarva', larvaItems, from ? from.id : '', '(なし・購入など)', ' data-change="ad-from"'), '選ぶと、その幼虫は「羽化」になります。') +
       lab('性別', sel('sex', ['♂', '♀'], from && from.sex ? from.sex : '', '選んでください', ' required')) +
       lab('血統コード', sel('bloodline', (D.raw.bloodlines || []).map(function (b) { return [b.code, b.code + ' · ' + b.meaning]; }), '', '選んでください', ' required')) +
+      lab('血統(任意)', inp('bname', 'text', '', ' maxlength="40" placeholder="能勢SR など"')) +
+      lab('産地(任意)', inp('origin', 'text', '', ' maxlength="40" placeholder="大阪府能勢町 など"')) +
       lab('入手元(任意)', inp('source', 'text', '', ' maxlength="100"')) +
       lab('入手日・羽化日(任意)', inp('got', 'date', from ? todayStr() : '')) +
       lab('サイズ mm(任意)', inp('size', 'text', '', ' inputmode="decimal"')) +
@@ -1213,7 +1212,7 @@
     if (op === 'add_adult') {
       var need2 = [['sp', '種'], ['sex', '性別'], ['bloodline', '血統コード']];
       for (var j = 0; j < need2.length; j++) { if (!v(need2[j][0])) throw new Error(need2[j][1] + 'を選んでください。'); }
-      return { op: op, data: { sp: v('sp'), sex: v('sex'), bloodline: v('bloodline'), source: v('source'), got: v('got'), size: dec('size'), gen: v('gen'), state: v('state'), note: v('note'), fromLarva: v('fromLarva') } };
+      return { op: op, data: { sp: v('sp'), sex: v('sex'), bloodline: v('bloodline'), bloodName: v('bname'), origin: v('origin'), source: v('source'), got: v('got'), size: dec('size'), gen: v('gen'), state: v('state'), note: v('note'), fromLarva: v('fromLarva') } };
     }
     if (!v('m') || !v('f')) throw new Error('♂親と♀親を選んでください。');
     if (!v('setDate')) throw new Error('セット日を入れてください。');

@@ -9,5 +9,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.10.6 (血統・産地を個体情報に)'
+  APP_VERSION: '0.10.7 (成虫に産地と血統の列)'
 };
