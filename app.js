@@ -348,8 +348,9 @@
       return '<div class="group"><h2>' + esc(spLabel(sp)) + '</h2><div class="rows">' + bySp[sp].map(function (ln) {
         var n = D.larvae.filter(function (l) { return l.line === ln.code && isActiveLarva(l); }).length;
         var ns = D.sets.filter(function (x) { return x.lineIdea === ln.code; }).length;
-        var meta = [ln.desc, ln.note].filter(Boolean).join(' · ');
-        return '<button data-act="line" data-v="' + esc(ln.code) + '"><span><b>' + esc(ln.code) + '</b>' + (meta ? '<span class="small muted" style="display:block">' + esc(meta) + '</span>' : '') + '</span>' +
+        /* 内容と備考は、別の行にして折り返す */
+        var meta = [ln.desc, ln.note].filter(Boolean).map(function (t) { return '<span class="small muted" style="display:block">' + esc(t) + '</span>'; }).join('');
+        return '<button data-act="line" data-v="' + esc(ln.code) + '"><span><b>' + esc(ln.code) + '</b>' + meta + '</span>' +
           '<span style="display:flex;align-items:center;gap:6px"><span class="muted small">幼虫 ' + n + ' · セット ' + ns + '</span>' + I.chev + '</span></button>';
       }).join('') + '</div></div>';
     }).join('');
