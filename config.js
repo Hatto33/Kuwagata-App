@@ -9,5 +9,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.10.3 (体重だけ を外す)'
+  APP_VERSION: '0.10.4 (種は候補から選ぶ)'
 };

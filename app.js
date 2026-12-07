@@ -696,8 +696,20 @@
       return '<span class="chip rm">' + esc(show(it)) + '<button type="button" class="x" data-act="setdel" data-list="' + list + '" data-v="' + esc(keyOf(it)) + '" aria-label="' + esc(show(it)) + ' を消す">×</button></span>';
     }).join('') || '<span class="muted">まだありません</span>';
     var f = function (name, ph, extra) { return '<input name="' + name + '" placeholder="' + esc(ph) + '" autocomplete="off" autocapitalize="off"' + (extra || '') + '>'; };
+    var noSubmit = false;
+    /* 種は、「種マスター」の候補から選ぶだけ(自由に作れない)。マスターのシートが無いときだけ、従来の入力 */
+    var speciesAddFields = function (f) {
+      var master = D.raw.speciesMaster;
+      if (!master) return f('code', 'コード(英数字)', ' maxlength="6"') + f('name', '和名', ' maxlength="40"') + f('latin', '学名(任意)', ' maxlength="80"');
+      var have = {};
+      (D.raw.species || []).forEach(function (x) { have[String(x.code).toLowerCase()] = true; });
+      var cands = master.filter(function (m) { return !have[String(m.code).toLowerCase()]; })
+        .map(function (m) { return [m.code, m.name + '(' + m.code + ')' + (m.group ? ' ' + m.group : '')]; });
+      if (!cands.length) { noSubmit = true; return '<p class="hint">候補はすべて入っています。</p>'; }
+      return sel('code', cands, '', '飼っている種を選ぶ') + '<p class="hint">足せるのは、「種マスター」にある種だけです。ない種は、スプレッドシートの「種マスター」に足してください。</p>';
+    };
     var fields = list === 'bloodlines' ? f('code', 'コード(英数字)', ' maxlength="8"') + f('meaning', '意味(任意)', ' maxlength="40"')
-      : list === 'species' ? f('code', 'コード(英数字)', ' maxlength="6"') + f('name', '和名', ' maxlength="40"') + f('latin', '学名(任意)', ' maxlength="80"')
+      : list === 'species' ? speciesAddFields(f)
       : list === 'lines' ? f('code', 'ライン記号(英数字)', ' maxlength="10"') + sel('sp', (D.raw.species || []).map(function (x) { return [x.code, x.name]; }), '', '種を選ぶ') + f('desc', '内容(任意)', ' maxlength="60"') + f('note', '備考(任意)', ' maxlength="100"')
       : list === 'capacities' ? f('value', '容量 cc(例 1400)', ' inputmode="numeric"')
       : f('value', list === 'places' ? '新しい置き場所' : '新しい菌糸', ' maxlength="40"');
@@ -705,7 +717,7 @@
       '<div class="fold-body">' + chips + '</div>' +
       '<form class="setadd" data-form="setting" data-op="setting_add" data-list="' + list + '" autocomplete="off" novalidate>' + fields +
       '<p class="error form-error" role="alert" hidden></p>' +
-      '<button class="btn" type="submit" data-label="足す">足す</button></form></details>';
+      (noSubmit ? '' : '<button class="btn" type="submit" data-label="足す">足す</button>') + '</form></details>';
   }
   function alertsHtml() {
     var D = S.data, al = D.alerts || {}, th = al.thresholds || [];
@@ -1033,7 +1045,11 @@
     if (op === 'setting_add') {
       var list = form.getAttribute('data-list'), d = { list: list };
       if (list === 'bloodlines') { d.code = v('code'); d.meaning = v('meaning'); if (!d.code) throw new Error('コードを入れてください。'); }
-      else if (list === 'species') { d.code = v('code'); d.name = v('name'); d.latin = v('latin'); if (!d.code || !d.name) throw new Error('コードと和名を入れてください。'); }
+      else if (list === 'species') {
+        d.code = v('code');
+        if (el.name) { d.name = v('name'); d.latin = v('latin'); if (!d.code || !d.name) throw new Error('コードと和名を入れてください。'); }
+        else if (!d.code) throw new Error('足す種を選んでください。');
+      }
       else if (list === 'lines') { d.code = v('code'); d.sp = v('sp'); d.desc = v('desc'); d.note = v('note'); if (!d.code) throw new Error('ライン記号を入れてください。'); if (!d.sp) throw new Error('種を選んでください。'); }
       else { d.value = v('value'); if (!d.value) throw new Error('入れてください。'); }
       return { op: op, data: d };
