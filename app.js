@@ -123,7 +123,7 @@
       ex[k].sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.n || 0) - (b.n || 0); });
     });
 
-    // 置き場所ログ(日付・幼虫ID・置き場所・備考)。_row は窓口のバージョン9から付く(なければ「直す」は出さない)
+    // 置き場所ログ(日付・幼虫ID・置き場所・備考)。_row は窓口(Apps Script のバージョン8以降)から付く(なければ「直す」は出さない)
     var moves = {};
     (d.moves || []).forEach(function (r) {
       var id = str(r['幼虫ID']);
@@ -920,7 +920,7 @@
         if (d && d.ok) { showToast('消しました。'); load().then(function () { location.hash = '#/larva/' + encodeURIComponent(id); render(true); }); return; }
         btn.disabled = false;
         if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
-        showToast(d && d.error === 'invalid' && d.message ? d.message : d && d.error === 'unknown_op' ? '窓口がまだ対応していません(バージョン9が必要です)。' : 'サーバーでエラーが出ました。シートを確かめてください。');
+        showToast(d && d.error === 'invalid' && d.message ? d.message : d && d.error === 'unknown_op' ? '窓口がまだ対応していません(Apps Script のバージョン8以降が必要です)。' : 'サーバーでエラーが出ました。シートを確かめてください。');
       }).catch(function () { btn.disabled = false; showToast('通信が途切れました。もう一度押しても、二重には処理されません。'); });
   }
 
