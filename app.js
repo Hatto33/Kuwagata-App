@@ -710,19 +710,25 @@
   }
   function alertsHtml() {
     var D = S.data, al = D.alerts || {}, th = al.thresholds || [];
-    var byPlace = {};
-    th.forEach(function (t) { byPlace[t.place] = t; });
-    var names = (D.places || []).slice();
-    th.forEach(function (t) { if (names.indexOf(t.place) < 0) names.push(t.place); });
+    /* 表の場所名(エリア1)と、置き場所の名前(部屋 (エリア1))は、同じものとして扱う */
+    var used = {};
+    var matchTh = function (n) {
+      var i, t;
+      for (i = 0; i < th.length; i++) if (th[i].place === n) return th[i];
+      for (i = 0; i < th.length; i++) { t = th[i]; if (!used[t.place] && t.place && (n.indexOf('(' + t.place + ')') >= 0 || n.indexOf('\uFF08' + t.place + '\uFF09') >= 0 || n.slice(-t.place.length) === t.place)) return t; }
+      return null;
+    };
+    var items = (D.places || []).map(function (n) { var t = matchTh(n); if (t) used[t.place] = true; return { label: n, key: t ? t.place : n, t: t }; });
+    th.forEach(function (t) { if (!used[t.place]) items.push({ label: t.place, key: t.place, t: t }); });
     var seg = function (v, label) { return '<button type="button" data-act="mailon" data-v="' + v + '" aria-pressed="' + (al.enabled === (v === 'ON')) + '">' + label + '</button>'; };
-    var thRows = names.map(function (n) {
-      var t = byPlace[n];
-      return '<form class="throw" data-form="setting" data-op="setting_threshold" data-place="' + esc(n) + '" autocomplete="off" novalidate>' +
+    var thRows = items.map(function (it) {
+      var n = it.label, t = it.t;
+      return '<form class="throw" data-form="setting" data-op="setting_threshold" data-place="' + esc(it.key) + '" autocomplete="off" novalidate>' +
         '<b>' + esc(n) + '</b>' +
         '<label>下限 ℃<input name="lower" inputmode="decimal" value="' + (t ? esc(g1(t.lower)) : '') + '" placeholder="—" aria-label="' + esc(n) + ' の下限"></label>' +
         '<label>上限 ℃<input name="upper" inputmode="decimal" value="' + (t ? esc(g1(t.upper)) : '') + '" placeholder="—" aria-label="' + esc(n) + ' の上限"></label>' +
         '<span class="u">℃</span><button class="btn" type="submit" data-label="保存">保存</button>' +
-        (t ? '<button class="btn" type="button" data-act="thdel" data-v="' + esc(n) + '" aria-label="' + esc(n) + ' の設定を消す">消す</button>' : '') +
+        (t ? '<button class="btn" type="button" data-act="thdel" data-v="' + esc(it.key) + '" aria-label="' + esc(n) + ' の設定を消す">消す</button>' : '') +
         '<p class="error form-error" role="alert" hidden></p></form>';
     }).join('');
     return '<section class="card form">' +
@@ -732,7 +738,7 @@
       '<label>同じ警告の間隔(時間)<input name="value" inputmode="numeric" value="' + (al.intervalHours != null && isFinite(al.intervalHours) ? esc(al.intervalHours) : '') + '"></label>' +
       '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
       '<form class="setrow" data-form="setting" data-op="setting_value" data-key="email" autocomplete="off" novalidate>' +
-      '<label>通知先メール<span class="hint">' + (al.hasEmail ? '登録あり(アドレスは表示しません)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
+      '<label>通知先メール<span class="hint">' + (al.emails && al.emails.length ? '登録中: ' + esc(al.emails.join(', ')) + '。' : al.hasEmail ? '登録あり(アドレスは窓口の更新後に表示されます)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
       '<input name="value" type="text" inputmode="email" autocapitalize="off" placeholder="新しいアドレス" maxlength="200"></label>' +
       '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
       '</section>' +

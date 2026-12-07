@@ -9,5 +9,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.10.0 (記録を直す)'
+  APP_VERSION: '0.10.1 (しきい値・メール表示)'
 };

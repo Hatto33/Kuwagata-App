@@ -177,6 +177,8 @@ details.card[open] summary svg { transform: rotate(180deg); }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 
 .rows > div > span:first-child, .rows > button > span:first-child { white-space: nowrap; flex: 0 0 auto; }
+.rows > button > span:first-child { white-space: normal; flex: 1 1 auto; min-width: 0; text-align: left; }
+.rows > button > span:last-child { flex: 0 0 auto; white-space: nowrap; }
 .rows > div > span:last-child { text-align: right; min-width: 0; }
 
 /* 記録 */
