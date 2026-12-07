@@ -9,5 +9,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.11.0 (ホームに今日のまとめ)'
+  APP_VERSION: '0.11.1 (レポートを送るボタン)'
 };

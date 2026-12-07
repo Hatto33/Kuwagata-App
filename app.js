@@ -308,7 +308,8 @@
     if ((g.slow || []).length) chips.push('体重が増えていない ' + g.slow.length + ' 頭');
     return '<section class="card' + (g.todoCount ? ' accent' : '') + '"><div class="small muted">今日のまとめ</div>' +
       '<div style="font-weight:700;margin-top:4px">' + esc(g.summary) + '</div>' +
-      '<div class="chips" style="margin-top:10px">' + chips.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div></section>';
+      '<div class="chips" style="margin-top:10px">' + chips.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
+      '<button type="button" class="btn block" style="margin-top:12px" data-act="digestmail">レポートをメールで送る</button></section>';
   }
 
   function viewHome() {
@@ -773,6 +774,8 @@
       '<label>通知先メール<span class="hint">' + (al.emails && al.emails.length ? '登録中: ' + esc(al.emails.join(', ')) + '。' : al.hasEmail ? '登録あり(アドレスは窓口の更新後に表示されます)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
       '<input name="value" type="text" inputmode="email" autocapitalize="off" placeholder="新しいアドレス" maxlength="200"></label>' +
       '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>' +
+      '<div class="setrow"><label>レポート<span class="hint">いまのまとめ(要対応・体重・内訳・今週の記録)を、通知先メールに送ります。</span></label>' +
+      '<button class="btn" type="button" data-act="digestmail">いま送る</button></div>' +
       '</section>' +
       '<section class="card form"><div class="section-title"><b>場所ごとの温度</b><span class="small muted">下限〜上限</span></div>' + thRows +
       '<p class="hint">空にして「保存」はできません。やめるときは「消す」を押します。</p></section>';
@@ -897,6 +900,23 @@
       '</section></div>';
   }
   /* 設定の変更(ボタンから直接)。成功したら読み直して、開いていた項目はそのまま */
+  /* レポートを、通知先メールに送る(窓口の send_digest)。画面は作り直さない */
+  function sendReport(btn) {
+    var url = endpointUrl(), key = store.get(LS.key);
+    if (!url || !key) return;
+    if (!window.confirm('いまのレポートを、通知先メールに送ります。よろしいですか?')) return;
+    btn.disabled = true;
+    var rid = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: 'send_digest', reqId: rid, data: {} }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        btn.disabled = false;
+        if (d && d.ok) { showToast('レポートをメールで送りました。'); return; }
+        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
+        if (d && d.error === 'unknown_op') { showToast('窓口がまだ対応していません。'); return; }
+        showToast(d && d.error === 'invalid' && d.message ? d.message : 'メールを送れませんでした。窓口の許可が済んでいるか確かめてください。');
+      }).catch(function () { btn.disabled = false; showToast('通信が途切れました。送れたかどうかは、メールで確かめてください。'); });
+  }
+
   function settingAction(btn, op, data, confirmText, okMsg) {
     var url = endpointUrl(), key = store.get(LS.key);
     if (!url || !key) return;
@@ -1451,6 +1471,7 @@
     else if (act === 'rowdel') { e.preventDefault(); rowDelete(t); }
     else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
     else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
+    else if (act === 'digestmail') { e.preventDefault(); sendReport(t); }
     else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', 'メール通知を ' + v + ' にしました。'); }
     else if (act === 'start' || act === 'pick') { e.preventDefault(); if (act === 'pick') saveDraft(); else S.draft = null; F.select = true; F.tab = 'larva'; F.q = ''; location.hash = '#/list'; render(true); }
     else if (act === 'selmode') { F.select = !F.select; render(); }
