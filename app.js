@@ -557,7 +557,7 @@
       '<button class="btn block" type="submit" data-label="状態を変える">状態を変える</button></form>';
     var info = kv([
       ['種別 / 学名', spLabel(l.sp), true],
-      lineDesc(D, l.line) ? ['血統・産地', lineDesc(D, l.line), true] : null,
+      lineDesc(D, l.line) ? ['詳細', lineDesc(D, l.line), true] : null,
       ['ライン', l.line], ['累代', l.gen],
       ['割出日', l.split], ['産卵セット', setLink, false, true],
       ['親サイズ', (l.pm != null || l.pf != null) ? '♂ ' + (l.pm != null ? g1(l.pm) : '—') + ' mm / ♀ ' + (l.pf != null ? g1(l.pf) : '—') + ' mm' : '', true],
@@ -643,8 +643,8 @@
       [spLabel(a.sp), a.sex, a.state].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' +
       '<section class="card"><div class="section-title"><b>個体情報</b></div>' + kv([
         ['種別 / 学名', spLabel(a.sp), true],
-        a.bname ? ['血統', a.bname, true] : null,
         a.origin ? ['産地', a.origin, true] : null,
+        a.bname ? ['血統', a.bname, true] : null,
         ['累代', a.gen], ['サイズ', a.size != null ? g1(a.size) + ' mm' : ''], ['入手元', a.source],
         ['入手日', a.got], ['元の幼虫', from, false, true], a.note ? ['備考', a.note, true] : null]) + '</section>' +
       (sets.length ? '<section class="card"><div class="section-title"><b>産卵セット</b></div><div class="linklist">' + sets.map(function (s) {
@@ -1155,8 +1155,8 @@
       lab('元の幼虫(羽化したとき)', sel('fromLarva', larvaItems, from ? from.id : '', '(なし・購入など)', ' data-change="ad-from"'), '選ぶと、その幼虫は「羽化」になります。') +
       lab('性別', sel('sex', ['♂', '♀'], from && from.sex ? from.sex : '', '選んでください', ' required')) +
       lab('血統コード', sel('bloodline', (D.raw.bloodlines || []).map(function (b) { return [b.code, b.code + ' · ' + b.meaning]; }), '', '選んでください', ' required')) +
-      lab('血統(任意)', inp('bname', 'text', '', ' maxlength="40" placeholder="能勢SR など"')) +
       lab('産地(任意)', inp('origin', 'text', '', ' maxlength="40" placeholder="大阪府能勢町 など"')) +
+      lab('血統(任意)', inp('bname', 'text', '', ' maxlength="40" placeholder="能勢SR など"')) +
       lab('入手元(任意)', inp('source', 'text', '', ' maxlength="100"')) +
       lab('入手日・羽化日(任意)', inp('got', 'date', from ? todayStr() : '')) +
       lab('サイズ mm(任意)', inp('size', 'text', '', ' inputmode="decimal"')) +
