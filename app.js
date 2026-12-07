@@ -168,7 +168,7 @@
 
     return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
-      places: st.places || [], generatedAt: d.generatedAt || '' };
+      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null };
   }
 
   // 日付「2026/12/07」→ 入力欄の「2026-12-07」
@@ -300,6 +300,17 @@
     }).join('') + '</div>';
   }
 
+  /* ホームの「今日のまとめ」。窓口(バージョン17以降)が返す digest を、そのまま出す */
+  function digestCard(g) {
+    if (!g || !g.summary) return '';
+    var w = g.week || {};
+    var chips = ['要対応 ' + (g.todoCount || 0) + ' 件', '今週の交換 ' + (w.exchanges || 0) + ' 件'];
+    if ((g.slow || []).length) chips.push('体重が増えていない ' + g.slow.length + ' 頭');
+    return '<section class="card' + (g.todoCount ? ' accent' : '') + '"><div class="small muted">今日のまとめ</div>' +
+      '<div style="font-weight:700;margin-top:4px">' + esc(g.summary) + '</div>' +
+      '<div class="chips" style="margin-top:10px">' + chips.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div></section>';
+  }
+
   function viewHome() {
     var D = S.data;
     var act = D.larvae.filter(isActiveLarva);
@@ -328,7 +339,7 @@
 
     return '<main class="screen">' +
       '<div class="head"><div><span class="sub">' + esc(dateText) + ' · センサー未接続</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
-      notice() +
+      notice() + digestCard(D.digest) +
       '<div><div class="section-title"><b>いまの温度</b><span class="small muted">センサー接続後に表示</span></div>' + tempTiles(true) + '</div>' +
       dueCard +
       '<div class="tiles">' +
