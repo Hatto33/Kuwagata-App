@@ -168,8 +168,7 @@
 
     return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
-      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null,
-      digestSchedule: st.digestSchedule || null };
+      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null };
   }
 
   // 日付「2026/12/07」→ 入力欄の「2026-12-07」
@@ -301,16 +300,41 @@
     }).join('') + '</div>';
   }
 
-  /* ホームの「今日のまとめ」。窓口(バージョン17以降)が返す digest を、そのまま出す */
+  /* ホームの「今日のまとめ」。割出待ちは、セット日から割出目安(月数)たってから「要対応」にする(アプリ側で数える) */
+  function splitDue(set) {
+    var d = parseDate(set.setDate);
+    if (!d || set.split) return null;
+    var due = new Date(d.getFullYear(), d.getMonth() + (CFG.SPLIT_WAIT_MONTHS || 3), d.getDate());
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    return { due: due, days: Math.round((due - t) / 86400000) };
+  }
   function digestCard(g) {
-    if (!g || !g.summary) return '';
-    var w = g.week || {};
-    var chips = ['要対応 ' + (g.todoCount || 0) + ' 件', '今週の交換 ' + (w.exchanges || 0) + ' 件'];
-    if ((g.slow || []).length) chips.push('体重が増えていない ' + g.slow.length + ' 頭');
-    return '<section class="card' + (g.todoCount ? ' accent' : '') + '"><div class="small muted">今日のまとめ</div>' +
-      '<div style="font-weight:700;margin-top:4px">' + esc(g.summary) + '</div>' +
+    var D = S.data;
+    var act = D.larvae.filter(isActiveLarva);
+    var dueL = act.filter(isDue).length;
+    var dueS = [], planS = [];
+    D.sets.forEach(function (x) {
+      var r = splitDue(x);
+      if (!r) return;
+      (r.days <= 0 ? dueS : planS).push({ id: x.id, days: r.days, due: r.due });
+    });
+    planS.sort(function (a, b) { return a.days - b.days; });
+    var todo = dueL + dueS.length;
+    var w = (g && g.week) || {};
+    var slow = (g && g.slow) || [];
+    var parts = [];
+    if (dueL) parts.push('交換の目安 ' + dueL + ' 頭');
+    if (dueS.length) parts.push('割出 ' + dueS.length + ' セット');
+    var title = todo ? parts.join(' · ') : 'いま急ぎの作業はありません';
+    var chips = ['要対応 ' + todo + ' 件', '今週の交換 ' + (w.exchanges || 0) + ' 件'];
+    if (slow.length) chips.push('体重が増えていない ' + slow.length + ' 頭');
+    var plan = planS.slice(0, 3).map(function (p) {
+      return '<div class="small muted" style="margin-top:6px">予定 · ' + esc(p.id) + ' の割出 ' + (p.due.getMonth() + 1) + '/' + p.due.getDate() + ' ごろ(あと約 ' + p.days + ' 日)</div>';
+    }).join('');
+    return '<section class="card' + (todo ? ' accent' : '') + '"><div class="small muted">今日のまとめ</div>' +
+      '<div style="font-weight:700;margin-top:4px">' + esc(title) + '</div>' +
       '<div class="chips" style="margin-top:10px">' + chips.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
-      '<button type="button" class="btn block" style="margin-top:12px" data-act="digestmail">レポートをメールで送る</button></section>';
+      plan + '</section>';
   }
 
   function viewHome() {
@@ -337,7 +361,7 @@
     var lineSample = D.lines.slice(0, 3).map(function (l) { return l.code; }).join(' · ') + (D.lines.length > 3 ? ' ほか' : '');
     var newestSet = D.sets.slice().sort(function (a, b) { return a.setDate < b.setDate ? 1 : a.setDate > b.setDate ? -1 : (a.id < b.id ? 1 : -1); })[0];
     var lastSet = newestSet ? newestSet.id : '—';
-    var waiting = D.sets.filter(function (x) { return !x.split; }).length;
+    var waiting = D.sets.filter(function (x) { var r = splitDue(x); return r && r.days <= 0; }).length;
 
     return '<main class="screen">' +
       '<div class="head"><div><span class="sub">' + esc(dateText) + ' · センサー未接続</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
@@ -771,7 +795,7 @@
     if (cur != null && isFinite(cur) && !repOpts.some(function (o) { return o[0] === cur; })) repOpts.push([cur, cur + ' 時間ごと']);
     var repHtml = repOpts.map(function (o) { return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
     return '<section class="card form">' +
-      '<div class="section-title"><b>通知先</b><span class="small muted">温度の警告もレポートも、ここへ</span></div>' +
+      '<div class="section-title"><b>通知先</b><span class="small muted">温度の警告は、ここへ</span></div>' +
       '<form class="setrow" data-form="setting" data-op="setting_value" data-key="email" autocomplete="off" novalidate>' +
       '<label>通知先メール<span class="hint">' + (al.emails && al.emails.length ? '登録中: ' + esc(al.emails.join(', ')) + '。' : al.hasEmail ? '登録あり(アドレスは窓口の更新後に表示されます)。' : '未登録(Google アカウントのアドレスに送ります)。') + '複数は , で区切ります。空にして保存すると、消えます。</span>' +
       '<input name="value" type="text" inputmode="email" autocapitalize="off" placeholder="新しいアドレス" maxlength="200"></label>' +
@@ -790,29 +814,6 @@
       '<p class="hint">空にして「保存」はできません。やめるときは「消す」を押します。</p></section>';
   }
 
-  function digestSettingsHtml() {
-    var ds = S.data.digestSchedule;
-    var days = ['毎日', '日曜', '月曜', '火曜', '水曜', '木曜', '金曜', '土曜'];
-    var seg = function (v, label) { return '<button type="button" data-act="digeston" data-v="' + v + '" aria-pressed="' + (!!ds && ds.enabled === (v === 'ON')) + '">' + label + '</button>'; };
-    var now = !ds ? '—' : ds.enabled ? (ds.weekday === '毎日' ? '毎日 ' : '毎週 ' + ds.weekday + ' ') + ds.hour + ' 時ごろ' : '止めています';
-    var dayOpts = days.map(function (x) { return '<option value="' + x + '"' + (ds && ds.weekday === x ? ' selected' : '') + '>' + x + '</option>'; }).join('');
-    var hourOpts = '';
-    for (var h = 0; h < 24; h++) hourOpts += '<option value="' + h + '"' + (ds && ds.hour === h ? ' selected' : '') + '>' + h + ' 時</option>';
-    var one = function (key, label, opts) {
-      return '<form class="setrow" data-form="setting" data-op="setting_value" data-key="' + key + '" autocomplete="off" novalidate>' +
-        '<label>' + label + '<select name="value" aria-label="' + label + '">' + opts + '</select></label>' +
-        '<button class="btn" type="submit" data-label="保存">保存</button><p class="error form-error" role="alert" hidden></p></form>';
-    };
-    return '<section class="card form">' +
-      '<div class="section-title"><b>レポート</b><span class="small muted">自動送信は ' + now + '</span></div>' +
-      '<div class="seg" role="group" aria-label="自動送信">' + seg('ON', 'ON') + seg('OFF', 'OFF') + '</div>' +
-      one('digest_day', '曜日', dayOpts) + one('digest_hour', '時刻(日本時間)', hourOpts) +
-      '<p class="hint">「毎日」にすると、毎日送ります。メールは、その時刻の 0〜59 分の間に届きます。シートの「設定」でも、同じ値を変えられます。</p>' +
-      '<div class="setrow"><label>いま送る<span class="hint">いまのまとめ(要対応・体重・内訳・今週の記録)を、通知先メールに送ります。自動送信が OFF でも使えます。</span></label>' +
-      '<button class="btn" type="button" data-act="digestmail">いま送る</button></div>' +
-      '</section>';
-  }
-
   function viewSettings() {
     var D = S.data, mode = store.get(LS.theme) || 'auto';
     var seg = function (v, label) { return '<button data-act="theme" data-v="' + v + '" aria-pressed="' + (mode === v) + '">' + label + '</button>'; };
@@ -827,7 +828,7 @@
       '<div class="group"><h2>表示</h2><div class="card" style="display:flex;flex-direction:column;gap:10px"><b>テーマ</b>' +
       '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
       '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
-      '<div class="group"><h2>メール設定</h2>' + alertsHtml() + digestSettingsHtml() + '</div>' +
+      '<div class="group"><h2>メール設定</h2>' + alertsHtml() + '</div>' +
       '<div class="group"><h2>選択肢</h2><div class="rows">' +
       listFold('places', '置き場所', D.places, function (v) { return v; }) +
       listFold('media', '菌糸ビンの種類', D.raw.media, function (v) { return v; }) +
@@ -932,23 +933,6 @@
       '</section></div>';
   }
   /* 設定の変更(ボタンから直接)。成功したら読み直して、開いていた項目はそのまま */
-  /* レポートを、通知先メールに送る(窓口の send_digest)。画面は作り直さない */
-  function sendReport(btn) {
-    var url = endpointUrl(), key = store.get(LS.key);
-    if (!url || !key) return;
-    if (!window.confirm('いまのレポートを、通知先メールに送ります。よろしいですか?')) return;
-    btn.disabled = true;
-    var rid = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'write', op: 'send_digest', reqId: rid, data: {} }) })
-      .then(function (r) { return r.json(); }).then(function (d) {
-        btn.disabled = false;
-        if (d && d.ok) { showToast('レポートをメールで送りました。'); return; }
-        if (d && d.error === 'unauthorized') { store.del(LS.key); S.data = null; S.status = 'nokey'; S.loginError = 'ID か Password が違います。もう一度入れてください。'; render(true); return; }
-        if (d && d.error === 'unknown_op') { showToast('窓口がまだ対応していません。'); return; }
-        showToast(d && d.error === 'invalid' && d.message ? d.message : 'メールを送れませんでした。窓口の許可が済んでいるか確かめてください。');
-      }).catch(function () { btn.disabled = false; showToast('通信が途切れました。送れたかどうかは、メールで確かめてください。'); });
-  }
-
   function settingAction(btn, op, data, confirmText, okMsg) {
     var url = endpointUrl(), key = store.get(LS.key);
     if (!url || !key) return;
@@ -1503,8 +1487,6 @@
     else if (act === 'rowdel') { e.preventDefault(); rowDelete(t); }
     else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
     else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
-    else if (act === 'digestmail') { e.preventDefault(); sendReport(t); }
-    else if (act === 'digeston') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'digest_on', value: v }, '', 'レポートの自動送信を ' + v + ' にしました。'); }
     else if (act === 'recoveryon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'recovery_on', value: v }, '', '戻ったらお知らせを ' + v + ' にしました。'); }
     else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', '温度の警告メールを ' + v + ' にしました。'); }
     else if (act === 'start' || act === 'pick') { e.preventDefault(); if (act === 'pick') saveDraft(); else S.draft = null; F.select = true; F.tab = 'larva'; F.q = ''; location.hash = '#/list'; render(true); }
