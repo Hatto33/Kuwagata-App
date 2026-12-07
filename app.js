@@ -513,6 +513,17 @@
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(label) + '"><line x1="' + padX + '" y1="' + base + '" x2="' + (W - padX) + '" y2="' + base + '" stroke="var(--line)"/>' + line + dots + labels + '</svg>';
   }
 
+  /* 幼虫の「血統・産地」は、ラインシートの「内容」。成虫は、設定シートの血統コードの「意味」 */
+  function lineDesc(D, code) {
+    var hit = (D.lines || []).filter(function (x) { return x.code === code; })[0];
+    return hit ? hit.desc : '';
+  }
+  function bloodlineLabel(D, code) {
+    if (!code) return '';
+    var hit = ((D.raw && D.raw.bloodlines) || []).filter(function (b) { return b.code === code; })[0];
+    return hit && hit.meaning ? code + ' · ' + hit.meaning : code;
+  }
+
   function viewLarva(id) {
     var D = S.data;
     var l = D.larvae.filter(function (x) { return x.id === id; })[0];
@@ -550,6 +561,7 @@
       '<button class="btn block" type="submit" data-label="状態を変える">状態を変える</button></form>';
     var info = kv([
       ['種別 / 学名', spLabel(l.sp), true],
+      lineDesc(D, l.line) ? ['血統・産地', lineDesc(D, l.line), true] : null,
       ['ライン', l.line], ['累代', l.gen],
       ['割出日', l.split], ['産卵セット', setLink, false, true],
       ['親サイズ', (l.pm != null || l.pf != null) ? '♂ ' + (l.pm != null ? g1(l.pm) : '—') + ' mm / ♀ ' + (l.pf != null ? g1(l.pf) : '—') + ' mm' : '', true],
@@ -635,7 +647,8 @@
       [spLabel(a.sp), a.sex, a.state].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div></div>' +
       '<section class="card"><div class="section-title"><b>個体情報</b></div>' + kv([
         ['種別 / 学名', spLabel(a.sp), true],
-        ['血統コード', a.line], ['累代', a.gen], ['サイズ', a.size != null ? g1(a.size) + ' mm' : ''], ['入手元', a.source],
+        ['血統・産地', bloodlineLabel(D, a.line), true],
+        ['累代', a.gen], ['サイズ', a.size != null ? g1(a.size) + ' mm' : ''], ['入手元', a.source],
         ['入手日', a.got], ['元の幼虫', from, false, true], a.note ? ['備考', a.note, true] : null]) + '</section>' +
       (sets.length ? '<section class="card"><div class="section-title"><b>産卵セット</b></div><div class="linklist">' + sets.map(function (s) {
         return '<a href="' + link('set', s.id) + '"><span>' + esc(s.id) + '</span><span class="muted small">' + esc(s.lineIdea) + '</span></a>';
