@@ -189,13 +189,18 @@
 
   function spLabel(code) { return (S.data && S.data.spName[code]) || code || '—'; }
 
-  // 前回の交換日(なければ割出日)から、設定した月数がたったか(暦の月で数える)
+  // 前回の交換日(なければ割出日)から、交換の目安の日数がたったか。日数は、窓口の目安(種の行 → 全種の行)、なければ config.js
+  function exchangeDays(sp) {
+    var sw = (S.data && S.data.splitWait) || {};
+    var r = sw.bySp && sw.bySp[sp], a = sw.all;
+    return (r && r.ex) || (a && a.ex) || CFG.EXCHANGE_ALERT_DAYS || 90;
+  }
   function isDue(l) {
     var d = parseDate(l.refDate);
     if (!d) return false;
-    var due = new Date(d.getFullYear(), d.getMonth() + (CFG.EXCHANGE_ALERT_MONTHS || 3), d.getDate());
     var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-    return t >= due;
+    var age = Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    return age >= exchangeDays(l.sp);
   }
 
   function isActiveLarva(l) { return (CFG.ACTIVE_LARVA_STATES || []).indexOf(l.state) >= 0; }
@@ -349,7 +354,6 @@
     var D = S.data;
     var act = D.larvae.filter(isActiveLarva);
     var adultsOk = D.adults.filter(function (a) { return (CFG.ACTIVE_ADULT_STATES || []).indexOf(a.state) >= 0; });
-    var months = CFG.EXCHANGE_ALERT_MONTHS || 3;
     var due = act.filter(isDue);
     var oldest = act.filter(function (l) { return l.days != null; }).sort(function (a, b) { return b.days - a.days; })[0];
 
@@ -359,7 +363,7 @@
 
     var dueCard = due.length
       ? '<a class="card accent row-link" href="#/list"><div><div class="small muted">次の交換目安</div><div style="font-weight:700">' + esc(dueText) +
-        ' <span class="muted" style="font-weight:400">· 前回から ' + months + ' か月以上</span></div></div><span style="display:flex;align-items:center;gap:6px"><span class="badge teal">要判断</span>' + I.chev + '</span></a>'
+        ' <span class="muted" style="font-weight:400">· 前回から目安の日数以上</span></div></div><span style="display:flex;align-items:center;gap:6px"><span class="badge teal">要判断</span>' + I.chev + '</span></a>'
       : '<a class="card row-link" href="#/list"><div><div class="small muted">次の交換目安</div><div style="font-weight:700">目安に達した個体はありません' +
         (oldest ? ' <span class="muted" style="font-weight:400">· 最長 ' + oldest.days + ' 日</span>' : '') + '</div></div>' + I.chev + '</a>';
 
@@ -824,23 +828,32 @@
 
   function splitWaitHtml() {
     var D = S.data, sw = D.splitWait || {}, bySp = sw.bySp || {};
-    var all = sw.all || { due: CFG.SPLIT_DUE_DAYS || 45, late: CFG.SPLIT_LATE_DAYS || 60 };
+    var all = sw.all || {};
+    var dAll = { due: all.due || CFG.SPLIT_DUE_DAYS || 45, late: all.late || CFG.SPLIT_LATE_DAYS || 60, ex: all.ex || CFG.EXCHANGE_ALERT_DAYS || 90 };
     var row = function (key, label, cur, hasRow) {
-      var c = cur || all;
-      return '<form class="throw" data-form="setting" data-op="split_wait" data-sp="' + esc(key) + '" autocomplete="off" novalidate>' +
+      var f = function (name, ttl, val, ph) {
+        return '<label>' + ttl + '<input name="' + name + '" inputmode="numeric" value="' + (val ? esc(String(val)) : '') + '" placeholder="' + esc(String(ph)) + '" aria-label="' + esc(label + ' の' + ttl) + '"></label>';
+      };
+      return '<form class="throw throw3" data-form="setting" data-op="split_wait" data-sp="' + esc(key) + '" autocomplete="off" novalidate>' +
         '<b>' + esc(label) + '</b>' +
-        '<label>要対応(日)<input name="due" inputmode="numeric" value="' + (cur ? esc(String(cur.due)) : '') + '" placeholder="' + esc(String(all.due)) + '" aria-label="' + esc(label) + ' の要対応の日数"></label>' +
-        '<label>遅れ(日)<input name="late" inputmode="numeric" value="' + (cur && cur.late ? esc(String(cur.late)) : '') + '" placeholder="' + esc(String(all.late)) + '" aria-label="' + esc(label) + ' の遅れの日数"></label>' +
-        '<span class="u">日</span><button class="btn" type="submit" data-label="保存">保存</button>' +
+        f('due', '割出(日)', cur && cur.due, dAll.due) + f('late', '遅れ(日)', cur && cur.late, dAll.late) + f('ex', '交換(日)', cur && cur.ex, dAll.ex) +
+        '<button class="btn" type="submit" data-label="保存">保存</button>' +
         (hasRow && key !== '全種' ? '<button class="btn" type="button" data-act="splitdel" data-v="' + esc(key) + '" aria-label="' + esc(label) + ' の行を消す">消す</button>' : '') +
         '<p class="error form-error" role="alert" hidden></p></form>';
     };
-    var rows = row('全種', '全種(基本)', sw.all, true);
+    var spRows = '';
     ((D.raw && D.raw.species) || []).forEach(function (sp) {
-      rows += row(sp.code, (sp.name || sp.code) + '(' + sp.code + ')', bySp[sp.code], !!bySp[sp.code]);
+      spRows += row(sp.code, (sp.name || sp.code) + '(' + sp.code + ')', bySp[sp.code], !!bySp[sp.code]);
     });
-    return '<section class="card form"><div class="section-title"><b>割出の目安</b><span class="small muted">セット日から</span></div>' + rows +
-      '<p class="hint">「要対応」の日数がたつと、ホームの要対応に出ます。「遅れ」の日数を過ぎると、「遅れあり」と出ます。種の欄が空なら、「全種」の値を使います。シートの「設定」でも、同じ値を変えられます。</p></section>';
+    return row('全種', '全種(基本)', sw.all, true) +
+      (spRows ? '<details class="fold sub" data-key="g-split-sp"' + openFold('g-split-sp') + '><summary><span>種ごとに変える</span>' + I.chev + '</summary><div class="fold-body col">' + spRows + '</div></details>' : '') +
+      '<p class="hint">割出: セット日から、この日数で「要対応」、「遅れ」の日数を過ぎると「遅れあり」。交換: 前回の交換(なければ割出)から、この日数で「要対応」。種の欄が空なら、「全種」の値を使います。シートの「設定」でも変えられます。</p>';
+  }
+
+  /* 設定の見出し。押すと開く(開いている項目は、保存したあとも開いたまま) */
+  function settingFold(key, title, sub, body) {
+    return '<div class="group"><div class="rows"><details class="fold" data-key="' + key + '"' + openFold(key) + '><summary><span><b>' + title + '</b>' + (sub ? '<span class="small muted" style="display:block">' + sub + '</span>' : '') + '</span>' + I.chev + '</summary>' +
+      '<div class="fold-body col">' + body + '</div></details></div></div>';
   }
 
   function viewSettings() {
@@ -857,8 +870,8 @@
       '<div class="group"><h2>表示</h2><div class="card" style="display:flex;flex-direction:column;gap:10px"><b>テーマ</b>' +
       '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
       '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
-      '<div class="group"><h2>メール設定</h2>' + alertsHtml() + '</div>' +
-      '<div class="group"><h2>ホーム</h2>' + splitWaitHtml() + '</div>' +
+      settingFold('g-mail', 'メール設定', '通知先・温度の警告', alertsHtml()) +
+      settingFold('g-split', '目安', '割出・交換の日数(ホームの要対応)', splitWaitHtml()) +
       '<div class="group"><h2>選択肢</h2><div class="rows">' +
       listFold('places', '置き場所', D.places, function (v) { return v; }) +
       listFold('media', '菌糸ビンの種類', D.raw.media, function (v) { return v; }) +
@@ -877,7 +890,6 @@
       '<p class="hint">この端末は、新しい Password のままで使えます。ほかの端末は、ログアウトして、新しい Password で入れ直してください。</p></form></details>' +
       '</div></div>' +
       '<div class="group"><h2>現在の設定値</h2><div class="rows">' +
-      '<div><span>交換の目安</span><span class="muted">' + esc(CFG.EXCHANGE_ALERT_MONTHS || 3) + ' か月</span></div>' +
       '<div><span>幼虫として数える状態</span><span class="muted">' + esc((CFG.ACTIVE_LARVA_STATES || []).join('・') || '—') + '</span></div>' +
       '<div><span>成虫として数える状態</span><span class="muted">' + esc((CFG.ACTIVE_ADULT_STATES || []).join('・') || '—') + '</span></div>' +
       '</div><p class="small muted">アプリの設定ファイル(config.js)の値です。変えるときは、アプリを更新します。</p></div>' +
@@ -1148,8 +1160,8 @@
     }
     if (op === 'split_wait') {
       var sp = form.getAttribute('data-sp'), du = v('due'), la = v('late');
-      if (du === '' || la === '') throw new Error('要対応と遅れの日数を入れてください。');
-      return { op: op, data: { sp: sp, due: du, late: la } };
+      if (du === '' || la === '') throw new Error('割出と遅れの日数を入れてください。');
+      return { op: op, data: { sp: sp, due: du, late: la, ex: v('ex') } };
     }
     var key = form.getAttribute('data-key');
     if (key === 'interval' && v('value') === '') throw new Error('時間を入れてください。');

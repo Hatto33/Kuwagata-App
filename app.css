@@ -247,3 +247,8 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 .throw .u { display: none; }
 .throw .btn { grid-column: auto; min-height: 44px; padding: 0 14px; }
 .throw .form-error, .setadd .form-error, .setrow .form-error { grid-column: 1 / -1; margin: 0; }
+
+.throw3 { grid-template-columns: 1fr 1fr 1fr; }
+.throw3 .btn { grid-column: auto; }
+.fold-body.col { flex-direction: column; flex-wrap: nowrap; gap: 0; display: flex; }
+.fold.sub { margin-top: 6px; border-top: 1px solid var(--line); }
