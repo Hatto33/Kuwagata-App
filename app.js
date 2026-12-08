@@ -168,7 +168,7 @@
 
     return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
-      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null };
+      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null, splitWait: st.splitWait || null };
   }
 
   // 日付「2026/12/07」→ 入力欄の「2026-12-07」
@@ -301,12 +301,20 @@
   }
 
   /* ホームの「今日のまとめ」。割出待ちは、セット日から割出目安(月数)たってから「要対応」にする(アプリ側で数える) */
+  // 割出の目安(日数)。窓口が返す設定(splitWait)があればそれを、なければ config.js の値を使う。種ごとの行が無ければ「全種」の行
+  function splitDays(sp) {
+    var sw = (S.data && S.data.splitWait) || {};
+    var row = (sw.bySp && sw.bySp[sp]) || sw.all || {};
+    return { due: row.due || CFG.SPLIT_DUE_DAYS || 45, late: row.late || CFG.SPLIT_LATE_DAYS || 60 };
+  }
+  // セット日から目安の日数がたったか。days = 「要対応」になるまで(0以下 = 要対応)、late = 遅れ(60日超)
   function splitDue(set) {
     var d = parseDate(set.setDate);
     if (!d || set.split) return null;
-    var due = new Date(d.getFullYear(), d.getMonth() + (CFG.SPLIT_WAIT_MONTHS || 3), d.getDate());
     var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-    return { due: due, days: Math.round((due - t) / 86400000) };
+    var age = Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    var w = splitDays(set.sp);
+    return { due: new Date(d.getFullYear(), d.getMonth(), d.getDate() + w.due), days: w.due - age, late: age > w.late, age: age };
   }
   function digestCard(g) {
     var D = S.data;
@@ -316,7 +324,7 @@
     D.sets.forEach(function (x) {
       var r = splitDue(x);
       if (!r) return;
-      (r.days <= 0 ? dueS : planS).push({ id: x.id, days: r.days, due: r.due });
+      (r.days <= 0 ? dueS : planS).push({ id: x.id, days: r.days, due: r.due, late: r.late });
     });
     planS.sort(function (a, b) { return a.days - b.days; });
     var todo = dueL + dueS.length;
@@ -324,7 +332,7 @@
     var slow = (g && g.slow) || [];
     var parts = [];
     if (dueL) parts.push('交換の目安 ' + dueL + ' 頭');
-    if (dueS.length) parts.push('割出 ' + dueS.length + ' セット');
+    if (dueS.length) parts.push('割出 ' + dueS.length + ' セット' + (dueS.some(function (x) { return x.late; }) ? '(遅れあり)' : ''));
     var title = todo ? parts.join(' · ') : 'いま急ぎの作業はありません';
     var chips = ['要対応 ' + todo + ' 件', '今週の交換 ' + (w.exchanges || 0) + ' 件'];
     if (slow.length) chips.push('体重が増えていない ' + slow.length + ' 頭');

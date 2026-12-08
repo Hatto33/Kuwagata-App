@@ -1,6 +1,6 @@
 // アプリの外側(画面の部品)だけをキャッシュする。
 // 飼育データ(Apps Script への通信)は、ここでは扱わない。
-const CACHE = 'kuwagata-shell-v14';
+const CACHE = 'kuwagata-shell-v15';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
