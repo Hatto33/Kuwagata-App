@@ -822,6 +822,27 @@
       '<p class="hint">空にして「保存」はできません。やめるときは「消す」を押します。</p></section>';
   }
 
+  function splitWaitHtml() {
+    var D = S.data, sw = D.splitWait || {}, bySp = sw.bySp || {};
+    var all = sw.all || { due: CFG.SPLIT_DUE_DAYS || 45, late: CFG.SPLIT_LATE_DAYS || 60 };
+    var row = function (key, label, cur, hasRow) {
+      var c = cur || all;
+      return '<form class="throw" data-form="setting" data-op="split_wait" data-sp="' + esc(key) + '" autocomplete="off" novalidate>' +
+        '<b>' + esc(label) + '</b>' +
+        '<label>要対応(日)<input name="due" inputmode="numeric" value="' + (cur ? esc(String(cur.due)) : '') + '" placeholder="' + esc(String(all.due)) + '" aria-label="' + esc(label) + ' の要対応の日数"></label>' +
+        '<label>遅れ(日)<input name="late" inputmode="numeric" value="' + (cur && cur.late ? esc(String(cur.late)) : '') + '" placeholder="' + esc(String(all.late)) + '" aria-label="' + esc(label) + ' の遅れの日数"></label>' +
+        '<span class="u">日</span><button class="btn" type="submit" data-label="保存">保存</button>' +
+        (hasRow && key !== '全種' ? '<button class="btn" type="button" data-act="splitdel" data-v="' + esc(key) + '" aria-label="' + esc(label) + ' の行を消す">消す</button>' : '') +
+        '<p class="error form-error" role="alert" hidden></p></form>';
+    };
+    var rows = row('全種', '全種(基本)', sw.all, true);
+    ((D.raw && D.raw.species) || []).forEach(function (sp) {
+      rows += row(sp.code, (sp.name || sp.code) + '(' + sp.code + ')', bySp[sp.code], !!bySp[sp.code]);
+    });
+    return '<section class="card form"><div class="section-title"><b>割出の目安</b><span class="small muted">セット日から</span></div>' + rows +
+      '<p class="hint">「要対応」の日数がたつと、ホームの要対応に出ます。「遅れ」の日数を過ぎると、「遅れあり」と出ます。種の欄が空なら、「全種」の値を使います。シートの「設定」でも、同じ値を変えられます。</p></section>';
+  }
+
   function viewSettings() {
     var D = S.data, mode = store.get(LS.theme) || 'auto';
     var seg = function (v, label) { return '<button data-act="theme" data-v="' + v + '" aria-pressed="' + (mode === v) + '">' + label + '</button>'; };
@@ -837,6 +858,7 @@
       '<div class="seg" role="group" aria-label="テーマ">' + seg('auto', '自動') + seg('dark', 'ダーク') + seg('light', 'ライト') + '</div>' +
       '<span class="small muted">自動は iPhone の設定に合わせます。</span></div></div>' +
       '<div class="group"><h2>メール設定</h2>' + alertsHtml() + '</div>' +
+      '<div class="group"><h2>ホーム</h2>' + splitWaitHtml() + '</div>' +
       '<div class="group"><h2>選択肢</h2><div class="rows">' +
       listFold('places', '置き場所', D.places, function (v) { return v; }) +
       listFold('media', '菌糸ビンの種類', D.raw.media, function (v) { return v; }) +
@@ -1124,6 +1146,11 @@
       if (lo === '' || up === '') throw new Error('下限と上限を入れてください。');
       return { op: op, data: { place: form.getAttribute('data-place'), lower: lo, upper: up } };
     }
+    if (op === 'split_wait') {
+      var sp = form.getAttribute('data-sp'), du = v('due'), la = v('late');
+      if (du === '' || la === '') throw new Error('要対応と遅れの日数を入れてください。');
+      return { op: op, data: { sp: sp, due: du, late: la } };
+    }
     var key = form.getAttribute('data-key');
     if (key === 'interval' && v('value') === '') throw new Error('時間を入れてください。');
     return { op: 'setting_value', data: { key: key, value: v('value') } };
@@ -1400,9 +1427,9 @@
       F.tab = 'larva'; F.ended = false; F.place = ''; F.q = '';
     } else if (op === 'add_adult') {
       to = '#/adult/' + encodeURIComponent(result.id || ''); msg = (result.id || '成虫') + ' を登録しました。';
-    } else if (op.indexOf('setting_') === 0) {
+    } else if (op.indexOf('setting_') === 0 || op === 'split_wait') {
       to = '#/settings';
-      msg = op === 'setting_add' ? '足しました。' : op === 'setting_threshold' ? '温度を保存しました。' :
+      msg = op === 'split_wait' ? '割出の目安を保存しました。' : op === 'setting_add' ? '足しました。' : op === 'setting_threshold' ? '温度を保存しました。' :
         (job.data.key === 'email' ? (result.set ? 'メールアドレスを保存しました。' : 'メールアドレスを消しました。') : '保存しました。');
       S.open = [].slice.call(document.querySelectorAll('details.fold[open]')).map(function (x) { return x.getAttribute('data-key'); });
     } else if (op === 'larva_state') {
@@ -1494,6 +1521,7 @@
     else if (act === 'undo') { e.preventDefault(); doUndo(t); }
     else if (act === 'rowdel') { e.preventDefault(); rowDelete(t); }
     else if (act === 'setdel') { e.preventDefault(); settingAction(t, 'setting_remove', { list: t.getAttribute('data-list'), key: v }, '「' + v + '」を消します。よろしいですか?', '消しました。'); }
+    else if (act === 'splitdel') { e.preventDefault(); settingAction(t, 'split_wait', { sp: v, remove: true }, v + ' の行を消します。よろしいですか?', '消しました。'); }
     else if (act === 'thdel') { e.preventDefault(); settingAction(t, 'setting_threshold', { place: v, remove: true }, v + ' の温度設定を消します。よろしいですか?', '温度設定を消しました。'); }
     else if (act === 'recoveryon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'recovery_on', value: v }, '', '戻ったらお知らせを ' + v + ' にしました。'); }
     else if (act === 'mailon') { e.preventDefault(); settingAction(t, 'setting_value', { key: 'mail_on', value: v }, '', '温度の警告メールを ' + v + ' にしました。'); }

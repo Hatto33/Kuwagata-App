@@ -11,5 +11,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.14.1 (割出の目安を日数に)'
+  APP_VERSION: '0.15.0 (割出の目安を設定から変えられる)'
 };
