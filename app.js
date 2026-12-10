@@ -733,6 +733,58 @@
       '<a class="btn block" href="#/list">一覧へ</a></main>';
   }
 
+
+  /* ---------- 画面: QR から開いた、誰でも見られる個体の概要(Password なし) ---------- */
+  function loadPub(u, id) {
+    var url = endpointUrl(), key = u + '/' + id;
+    S.pub = { key: key, status: 'loading' };
+    if (!url || !u || !id) { S.pub.status = 'err'; return; }
+    fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'public', user: u, id: id })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!S.pub || S.pub.key !== key) return;
+      if (d && d.ok && d.item) S.pub = { key: key, status: 'ok', item: d.item };
+      else if (d && d.error === 'not_found') S.pub = { key: key, status: 'nf' };
+      else S.pub = { key: key, status: 'err' };
+    }).catch(function () {
+      if (S.pub && S.pub.key === key) S.pub = { key: key, status: 'err' };
+    }).then(function () { render(true); });
+  }
+  function viewPub(u, id) {
+    var P = S.pub && S.pub.key === u + '/' + id ? S.pub : null;
+    var bar = '<div class="topbar"><span class="crumb">ボトルの情報</span></div>';
+    var home = '<a class="btn block" href="#/">' + (store.get(LS.key) ? '自分のデータへ' : 'ログインする') + '</a>';
+    if (!P || P.status === 'loading') return '<main class="screen no-nav">' + bar + '<div class="card"><p class="muted">読み込み中…</p></div></main>';
+    if (P.status === 'nf') return '<main class="screen no-nav">' + bar + '<div class="card"><div style="font-weight:700;overflow-wrap:anywhere">' + esc(id) + '</div>' +
+      '<p class="muted" style="margin-top:6px">この個体は見つかりませんでした。持ち主が記録を消したか、ラベルが古い可能性があります。</p></div>' + home + '</main>';
+    if (P.status === 'err') return '<main class="screen no-nav">' + bar + '<div class="card"><p class="muted">読み込めませんでした。電波のある所でもう一度試してください。</p></div>' +
+      '<button type="button" class="btn block" data-act="pubretry">もう一度読み込む</button>' + home + '</main>';
+    var it = P.item, ex = it.ex || [];
+    var chips = [it.spName || it.sp, it.state].filter(Boolean).map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('');
+    var num = function (v) { return v === '' || v == null ? null : Number(v); };
+    var pm = num(it.pm), pf = num(it.pf), es = num(it.esize);
+    var info = kv([
+      ['種別 / 学名', [it.spName || it.sp, it.spLatin].filter(Boolean).join(' / '), true],
+      it.lineDesc ? ['詳細', it.lineDesc, true] : null,
+      ['ライン', it.line], ['累代', it.gen],
+      ['割出日', it.split],
+      (pm != null || pf != null) ? ['親サイズ', '♂ ' + (pm != null ? g1(pm) : '—') + ' mm / ♀ ' + (pf != null ? g1(pf) : '—') + ' mm', true] : null,
+      it.eclosion ? ['羽化日', it.eclosion] : null, it.sex ? ['性別', it.sex] : null, es != null ? ['羽化サイズ', g1(es) + ' mm'] : null
+    ]);
+    var rows = ex.map(function (r) {
+      var sub = r.n === 0 || r.n === '0' ? '割出' : (r.n !== '' && r.n != null ? r.n + '回目' : '体重のみ');
+      var bottle = [r.medium, r.cc !== '' && r.cc != null ? r.cc + 'cc' : ''].filter(Boolean).join(' ');
+      var w = num(r.weight);
+      return '<tr><td class="d">' + esc(shortDate(r.date)) + '</td><td><span>' + esc(bottle || '—') + '</span><span class="s">' + esc(sub) + '</span></td><td class="w">' + (w != null ? esc(g1(w)) + ' g' : '—') + '</td></tr>';
+    }).join('');
+    var tbl = rows ? '<section class="card"><div class="section-title"><b>交換と体重</b></div><table class="logtable"><thead><tr><th>日付</th><th>ボトル</th><th>体重</th></tr></thead><tbody>' + rows + '</tbody></table></section>' : '';
+    return '<main class="screen no-nav">' + bar +
+      '<section class="card"><div style="font-weight:700;font-size:1.15rem;overflow-wrap:anywhere">' + esc(it.id) + '</div><div class="chips" style="margin-top:8px">' + chips + '</div></section>' +
+      '<section class="card">' + info + '</section>' + tbl +
+      '<p class="small muted">持ち主が、ラベルの QR で見せている情報です。備考や置き場所は出ません。</p>' + home + '</main>';
+  }
+
   /* ---------- 画面: 温度 ---------- */
   function viewTemp() {
     var D = S.data, th = D.alerts.thresholds || [];
@@ -1484,7 +1536,12 @@
     // 個体の画面は、状態の選択を変えかけているときだけ、作り直さない
     if (force !== true && S.data && (r[0] === 'larva' || r[0] === 'adult') && formDirty(app)) return;
 
-    if (S.status === 'nokey') html = viewLogin();
+    if (r[0] === 'pub') {
+      var pu = r[1] || '', pid = r[2] || '';
+      if (!S.pub || S.pub.key !== pu + '/' + pid) loadPub(pu, pid);
+      html = viewPub(pu, pid);
+    }
+    else if (S.status === 'nokey') html = viewLogin();
     else if (!S.data) html = S.status === 'error' ? viewError() : viewLoading();
     else if (r[0] === 'item') {
       var id = (r[1] || '').toLowerCase(), D = S.data, to = null;
@@ -1516,6 +1573,7 @@
     var t = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!t) return;
     var act = t.getAttribute('data-act'), v = t.getAttribute('data-v');
+    if (act === 'pubretry') { e.preventDefault(); S.pub = null; render(true); return; }
     if (act === 'refresh') {
       e.preventDefault();
       load().then(function () {
@@ -1622,8 +1680,14 @@
   function boot() {
     // QR から開いたとき: ?id=ID を、その個体の画面に変える
     try {
-      var qs = new URLSearchParams(location.search), qid = qs.get('id');
-      if (qid) { history.replaceState(null, '', location.pathname); location.hash = '#/item/' + encodeURIComponent(qid); }
+      var qs = new URLSearchParams(location.search), qid = qs.get('id'), qu = qs.get('u');
+      if (qid) {
+        history.replaceState(null, '', location.pathname);
+        // QR に ユーザーID(u)があって、ログイン中の ID と違う(または未ログイン)ときは、誰でも見られる概要を出す。自分のボトルなら、これまでどおり。
+        var me = (store.get(LS.user) || '').trim().toLowerCase();
+        if (qu && !(store.get(LS.key) && me === qu.trim().toLowerCase())) location.hash = '#/pub/' + encodeURIComponent(qu.trim()) + '/' + encodeURIComponent(qid);
+        else location.hash = '#/item/' + encodeURIComponent(qid);
+      }
     } catch (e) { /* 無視 */ }
 
     loadCache();

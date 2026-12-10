@@ -11,5 +11,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.16.0 (設定を折りたたみに・交換の目安も日数で変えられる)'
+  APP_VERSION: '0.17.0 (QRを誰が読んでも、その個体の概要が見える)'
 };
