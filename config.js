@@ -11,5 +11,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.17.0 (QRを誰が読んでも、その個体の概要が見える)'
+  APP_VERSION: '0.18.0 (温度タブとホームに、最新の温度を出す)'
 };

@@ -168,7 +168,8 @@
 
     return { raw: st, spName: spName, larvae: larvae, ex: ex, moves: moves, adults: adults, sets: sets, lines: lines,
       alerts: st.alerts || { enabled: null, intervalHours: null, thresholds: [] },
-      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null, splitWait: st.splitWait || null };
+      places: st.places || [], generatedAt: d.generatedAt || '', digest: d.digest || null, splitWait: st.splitWait || null,
+      temps: d.temps || null };
   }
 
   // 日付「2026/12/07」→ 入力欄の「2026-12-07」
@@ -296,13 +297,45 @@
   }
 
   /* ---------- 画面: ホーム ---------- */
+  /* 温度ログ(窓口の temps)。latest = {t: 時刻(ms), area1, area2, cellar}、recent = [[時刻(ms), エリア1, エリア2, セラー], ...](直近24時間) */
+  var TEMP_KEY = { 'エリア1': 'area1', 'エリア2': 'area2', 'セラー': 'cellar' };
+  var TEMP_COL = { 'エリア1': 1, 'エリア2': 2, 'セラー': 3 };
+  function tempLatest() { var T = S.data && S.data.temps; return T && T.latest ? T.latest : null; }
+  // 15分ごとの記録が、40分以上ないときは「止まっている」と見なす
+  function tempStale() { var L = tempLatest(); return !L || (Date.now() - L.t) > 40 * 60000; }
+  function tempStats(place) {
+    var T = S.data && S.data.temps, c = TEMP_COL[place];
+    if (!T || !T.recent || !c) return null;
+    var v = T.recent.map(function (r) { return r[c]; }).filter(function (x) { return x != null; });
+    if (!v.length) return null;
+    var sum = v.reduce(function (p, q) { return p + q; }, 0);
+    return { min: Math.min.apply(null, v), max: Math.max.apply(null, v), avg: sum / v.length, n: v.length };
+  }
+  function tempRange(place) {
+    var th = (S.data && S.data.alerts.thresholds) || [];
+    for (var i = 0; i < th.length; i++) if (th[i].place === place) return th[i];
+    return null;
+  }
   function tempTiles(compact) {
     var th = (S.data && S.data.alerts.thresholds) || [];
     var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー'];
+    var L = tempLatest(), stale = tempStale();
     return '<div class="temp-grid">' + names.map(function (n) {
-      return '<div class="temp-tile"><span class="name">' + esc(n) + '</span><span class="val">—<small>°C</small></span>' +
-        (compact ? '' : '<span class="small muted">未接続</span>') + '</div>';
+      var k = TEMP_KEY[n], v = (L && k) ? L[k] : null, note = '';
+      if (v == null) note = L ? '読めていません' : '未接続';
+      else if (stale) note = '古い値';
+      else {
+        var r = tempRange(n);
+        if (r && ((r.upper != null && v > r.upper) || (r.lower != null && v < r.lower))) note = '範囲外';
+      }
+      return '<div class="temp-tile"><span class="name">' + esc(n) + '</span><span class="val">' + (v == null ? '—' : g1(v)) + '<small>°C</small></span>' +
+        (compact && !note ? '' : '<span class="small' + (note === '範囲外' ? '' : ' muted') + '"' + (note === '範囲外' ? ' style="color:var(--alert);font-weight:700"' : '') + '>' + esc(note) + '</span>') + '</div>';
     }).join('') + '</div>';
+  }
+  function tempSub() {
+    var L = tempLatest();
+    if (!L) return 'センサー未接続';
+    return (tempStale() ? '温度の更新が止まっています(最後 ' : '温度 ') + fmtTime(new Date(L.t)) + (tempStale() ? ')' : ' 更新');
   }
 
   /* ホームの「今日のまとめ」。割出待ちは、セット日から割出目安(月数)たってから「要対応」にする(アプリ側で数える) */
@@ -376,9 +409,9 @@
     var waiting = D.sets.filter(function (x) { var r = splitDue(x); return r && r.days <= 0; }).length;
 
     return '<main class="screen">' +
-      '<div class="head"><div><span class="sub">' + esc(dateText) + ' · センサー未接続</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
+      '<div class="head"><div><span class="sub">' + esc(dateText) + ' · ' + esc(tempSub()) + '</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
       notice() + digestCard(D.digest) +
-      '<div><div class="section-title"><b>いまの温度</b><span class="small muted">センサー接続後に表示</span></div>' + tempTiles(true) + '</div>' +
+      '<div><div class="section-title"><b>いまの温度</b><span class="small muted">' + (tempLatest() ? esc(fmtTime(new Date(tempLatest().t))) : 'センサー接続後に表示') + '</span></div>' + tempTiles(true) + '</div>' +
       dueCard +
       '<div class="tiles">' +
       '<a class="tile wide" href="#/list" data-act="tab" data-v="larva"><div class="top"><span class="ico">' + I.bug + '</span><span class="num">' + (act.length + adultsOk.length) + '</span></div><div><div class="label">個体</div><div class="small muted">成虫 ' + adultsOk.length + ' · 幼虫 ' + act.length + '</div></div></a>' +
@@ -788,10 +821,18 @@
   /* ---------- 画面: 温度 ---------- */
   function viewTemp() {
     var D = S.data, th = D.alerts.thresholds || [];
+    var L = tempLatest();
+    var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー'];
+    var statRows = names.map(function (n) {
+      var st = tempStats(n);
+      return '<div><span>' + esc(n) + '</span><span class="muted">' + (st ? g1(st.min) + ' 〜 ' + g1(st.max) + ' ℃ · 平均 ' + g1(st.avg) : '—') + '</span></div>';
+    }).join('');
+    var body = L
+      ? '<div class="group"><h2>直近24時間(最低 〜 最高)</h2><div class="rows">' + statRows + '</div></div>' + (tempStale() ? '<p class="error">温度の更新が止まっています。ESP32 の電源と Wi-Fi を見てください。</p>' : '')
+      : '<div class="card"><div style="font-weight:700">温度の記録はまだありません</div><p class="muted" style="margin-top:4px">ESP32 とセンサーを接続すると、ここに最高・最低が出ます。</p></div>';
     return '<main class="screen">' +
-      '<div class="head"><div><h1>温度</h1><span class="sub">センサー未接続</span></div></div>' +
-      tempTiles(false) +
-      '<div class="card"><div style="font-weight:700">温度の記録はまだありません</div><p class="muted" style="margin-top:4px">ESP32 とセンサーを接続すると、ここに推移のグラフと、最高・最低が出ます。</p></div>' +
+      '<div class="head"><div><h1>温度</h1><span class="sub">' + esc(tempSub()) + '</span></div>' + refreshBtn() + '</div>' +
+      tempTiles(false) + body +
       '<div class="group"><h2>通知のしきい値(シートの設定)</h2><div class="rows">' +
       (th.length ? th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') : '<div><span class="muted">設定がありません</span></div>') +
       '</div></div></main>' + nav('temp');
