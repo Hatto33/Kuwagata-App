@@ -818,18 +818,206 @@
       '<p class="small muted">持ち主が、ラベルの QR で見せている情報です。備考や置き場所は出ません。</p>' + home + '</main>';
   }
 
+  /* ---------- 温度の推移グラフ ---------- */
+  /* 窓口の action:'temps' が、期間ごとの系列を返す: {range, t0, t1, step(ms), rows:[[時刻ms, エリア1, エリア2, セラー], ...], stats:{場所:{min,minT,max,maxT,avg,n}}} */
+  var TR = { range: '24h', hide: {}, cur: null, series: {} };
+  var TR_RANGES = [['24h', '24時間', 24 * 3600000], ['7d', '7日', 7 * 86400000], ['30d', '30日', 30 * 86400000]];
+  var TR_CLS = { 'エリア1': 'c1', 'エリア2': 'c2', 'セラー': 'c3' };
+  var CH = null; // いま描いているグラフの幾何(ポインターの操作で使う)
+  function two(n) { return ('0' + n).slice(-2); }
+  function mdhm(t) { var d = new Date(t); return d.getMonth() + 1 + '/' + d.getDate() + ' ' + d.getHours() + ':' + two(d.getMinutes()); }
+
+  function trSpan() { for (var i = 0; i < TR_RANGES.length; i++) if (TR_RANGES[i][0] === TR.range) return TR_RANGES[i][2]; return 86400000; }
+  function ensureSeries(force) {
+    var key = TR.range, cur = TR.series[key];
+    if (!force && cur && (cur.status === 'loading' || cur.status === 'loading2' || cur.status === 'err' || cur.status === 'nokey' || cur.status === 'none' || (cur.status === 'ok' && Date.now() - cur.at < 5 * 60000))) return;
+    var url = endpointUrl(), k = store.get(LS.key);
+    if (!url || !k) return;
+    var prev = cur && cur.status === 'ok' ? cur : null;
+    TR.series[key] = prev ? Object.assign({}, prev, { status: 'loading2' }) : { status: 'loading' };
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: k, action: 'temps', range: key }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok && d.series) { TR.series[key] = { status: 'ok', at: Date.now(), s: d.series }; if (key === TR.range) TR.cur = null; }
+        else if (d && d.ok && d.series === null) TR.series[key] = { status: 'none' };
+        else TR.series[key] = prev || { status: d && d.error === 'unauthorized' ? 'nokey' : 'err' };
+      }).catch(function () { TR.series[key] = prev || { status: 'err' }; })
+      .then(function () { if (route()[0] === 'temp') render(); });
+  }
+  /* 24時間は、読み取りの temps.recent でも描ける(窓口が古いとき・通信できないとき) */
+  function seriesNow() {
+    var e = TR.series[TR.range];
+    if (e && (e.status === 'ok' || e.status === 'loading2') && e.s) return e.s;
+    if (TR.range === '24h' && S.data && S.data.temps && S.data.temps.recent && S.data.temps.recent.length && (!e || e.status === 'err')) {
+      var rc = S.data.temps.recent;
+      return { range: '24h', t1: Date.now(), step: 900000, rows: rc, stats: null, fallback: true };
+    }
+    return null;
+  }
+  function niceTicks(lo, hi) {
+    var span = hi - lo, steps = [0.5, 1, 2, 5, 10], st = 10, i;
+    for (i = 0; i < steps.length; i++) if (span / steps[i] <= 6) { st = steps[i]; break; }
+    var a = Math.ceil(lo / st) * st, out = [];
+    for (; a <= hi + 1e-9; a += st) out.push(Math.round(a * 10) / 10);
+    return out;
+  }
+  function xTicks(t0, t1, range) {
+    var out = [], d = new Date(t0), t;
+    if (range === '24h') {
+      d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1);
+      for (t = d.getTime(); t <= t1; t += 3600000) { var h = new Date(t).getHours(); if (h % 6 === 0) out.push({ t: t, label: h + '時' }); }
+    } else {
+      d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
+      var all = [];
+      while (d.getTime() <= t1) { all.push(d.getTime()); d.setDate(d.getDate() + 1); }
+      var every = range === '30d' ? 5 : 1;
+      for (var i = all.length - 1, n = 0; i >= 0; i -= every, n++) { var dd = new Date(all[i]); out.unshift({ t: all[i], label: (dd.getMonth() + 1) + '/' + dd.getDate() }); }
+    }
+    return out;
+  }
+  function trVisible(names) { return names.filter(function (n) { return !TR.hide[n]; }); }
+  function trOut(place, v) { var r = tempRange(place); return v != null && r && ((r.upper != null && v > r.upper) || (r.lower != null && v < r.lower)); }
+  function trStats(place, s) {
+    var c = TEMP_COL[place], st = s.stats && s.stats[place];
+    if (st && st.n) return st;
+    var min = null, max = null, sum = 0, n = 0, minT = 0, maxT = 0;
+    s.rows.forEach(function (r) { var v = r[c]; if (v == null) return; n++; sum += v; if (min == null || v < min) { min = v; minT = r[0]; } if (max == null || v > max) { max = v; maxT = r[0]; } });
+    return n ? { min: min, minT: minT, max: max, maxT: maxT, avg: sum / n, n: n } : null;
+  }
+  function trOutHours(place, s) {
+    var c = TEMP_COL[place], r = tempRange(place), step = s.step || 900000, cnt = 0, any = false;
+    if (!r) return null;
+    s.rows.forEach(function (row) { var v = row[c]; if (v == null) return; any = true; if (trOut(place, v)) cnt++; });
+    return any ? cnt * step / 3600000 : null;
+  }
+  function trReadout() {
+    if (!CH) return '';
+    var row = CH.rows[CH.cur];
+    if (!row) return '<span class="muted">データがありません</span>';
+    return '<b>' + esc(mdhm(row[0])) + '</b>' + CH.names.map(function (n) {
+      var v = row[TEMP_COL[n]];
+      return '<span class="rd"><i class="dot ' + TR_CLS[n] + '"></i>' + esc(n) + ' <b' + (trOut(n, v) ? ' style="color:var(--alert)"' : '') + '>' + (v == null ? '—' : g1(v) + '℃') + '</b></span>';
+    }).join('');
+  }
+  function trendChart(names) {
+    var s = seriesNow(), e = TR.series[TR.range], W = 360, H = 210, L = 32, R = 10, T = 10, B = 22;
+    if (!s) {
+      if (e && e.status === 'err') return '<div class="card"><p class="muted">グラフのデータを読み込めませんでした。</p><button class="btn block" style="margin-top:10px" data-act="tretry">もう一度読み込む</button></div>';
+      return '<div class="card tchart-empty"><span class="muted">グラフを読み込んでいます…</span></div>';
+    }
+    var vis = trVisible(names), span = trSpan(), t1 = s.t1 || Date.now(), t0 = t1 - span, rows = s.rows || [];
+    var pw = W - L - R, ph = H - T - B;
+    var X = function (t) { return L + (t - t0) / (t1 - t0) * pw; };
+    var lo = null, hi = null;
+    vis.forEach(function (n) {
+      var c = TEMP_COL[n];
+      rows.forEach(function (r) { var v = r[c]; if (v == null) return; if (lo == null || v < lo) lo = v; if (hi == null || v > hi) hi = v; });
+    });
+    var band = null;
+    if (vis.length === 1) { var rg = tempRange(vis[0]); if (rg && rg.lower != null && rg.upper != null) band = rg; }
+    if (band) { lo = lo == null ? band.lower : Math.min(lo, band.lower); hi = hi == null ? band.upper : Math.max(hi, band.upper); }
+    if (lo == null) { lo = 15; hi = 30; }
+    lo -= 0.6; hi += 0.6;
+    if (hi - lo < 3) { var mid = (hi + lo) / 2; lo = mid - 1.5; hi = mid + 1.5; }
+    var Y = function (v) { return T + (hi - v) / (hi - lo) * ph; };
+    var out = '<svg class="tsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="温度の推移グラフ">';
+    niceTicks(lo, hi).forEach(function (v) {
+      out += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text class="ax" x="' + (L - 5) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+    });
+    xTicks(t0, t1, TR.range).forEach(function (k) {
+      var x = X(k.t).toFixed(1);
+      out += '<line class="grid v" x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (T + ph) + '"/><text class="ax" x="' + x + '" y="' + (H - 6) + '" text-anchor="middle">' + esc(k.label) + '</text>';
+    });
+    if (band) {
+      var cls = TR_CLS[vis[0]];
+      out += '<rect class="band ' + cls + '" x="' + L + '" y="' + Y(band.upper).toFixed(1) + '" width="' + pw + '" height="' + (Y(band.lower) - Y(band.upper)).toFixed(1) + '"/>' +
+        '<line class="bl ' + cls + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(band.upper).toFixed(1) + '" y2="' + Y(band.upper).toFixed(1) + '"/><line class="bl ' + cls + '" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(band.lower).toFixed(1) + '" y2="' + Y(band.lower).toFixed(1) + '"/>';
+    }
+    var gap = (s.step || 900000) * ((s.step || 900000) > 900000 ? 1.6 : 2.6);
+    vis.forEach(function (n) {
+      var c = TEMP_COL[n], d = '', prevT = null, pen = false, lone = '';
+      rows.forEach(function (r, i) {
+        var v = r[c];
+        if (v == null || r[0] < t0 - gap) { pen = false; prevT = null; return; }
+        if (pen && prevT != null && r[0] - prevT > gap) pen = false;
+        var nx = rows[i + 1], isLone = !pen && (!nx || nx[c] == null || nx[0] - r[0] > gap);
+        if (isLone) lone += '<circle class="pt ' + TR_CLS[n] + '" cx="' + X(r[0]).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="1.8"/>';
+        d += (pen ? 'L' : 'M') + X(r[0]).toFixed(1) + ' ' + Y(v).toFixed(1);
+        pen = true; prevT = r[0];
+      });
+      out += '<path class="ln ' + TR_CLS[n] + '" d="' + d + '"/>' + lone;
+    });
+    var last = -1; for (var i = rows.length - 1; i >= 0; i--) { if (vis.some(function (n) { return rows[i][TEMP_COL[n]] != null; })) { last = i; break; } }
+    if (TR.cur == null || TR.cur >= rows.length) TR.cur = last;
+    out += '<line class="cx" id="tcx" y1="' + T + '" y2="' + (T + ph) + '" x1="0" x2="0" visibility="hidden"/>';
+    vis.forEach(function (n) { out += '<circle class="cd ' + TR_CLS[n] + '" data-p="' + esc(n) + '" r="4" cx="0" cy="0" visibility="hidden"/>'; });
+    out += '<rect class="thit" x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="transparent"/></svg>';
+    CH = { rows: rows, names: vis, cur: TR.cur, t0: t0, t1: t1, W: W, L: L, R: R, pw: pw, X: X, Y: Y };
+    var legend = band ? '<p class="small muted tnote">色の帯は、' + esc(vis[0]) + ' の設定した範囲(' + g1(band.lower) + ' 〜 ' + g1(band.upper) + ' ℃)です。</p>' : (vis.length > 1 ? '<p class="small muted tnote">1か所だけ表示すると、設定した範囲が帯で出ます。</p>' : '');
+    return '<div class="card tchart"><div class="trd" id="trd">' + trReadout() + '</div>' + out + legend +
+      (s.fallback ? '<p class="small muted tnote">直近24時間のみ(窓口が7日・30日に未対応のときの簡易表示です)。</p>' : '') + '</div>';
+  }
+  function trStatRows(names) {
+    var s = seriesNow(); if (!s) return '';
+    var vis = trVisible(names);
+    if (!vis.length) return '';
+    var rows = vis.map(function (n) {
+      var st = trStats(n, s), oh = trOutHours(n, s);
+      if (!st) return '<div class="tsr"><span><i class="dot ' + TR_CLS[n] + '"></i>' + esc(n) + '</span><span class="muted">データなし</span></div>';
+      return '<div class="tsr"><span><i class="dot ' + TR_CLS[n] + '"></i>' + esc(n) + '</span><span class="muted">平均 <b class="tx">' + g1(st.avg) + '</b> ・ 最低 ' + g1(st.min) + '(' + esc(mdhm(st.minT)) + ') ・ 最高 ' + g1(st.max) + '(' + esc(mdhm(st.maxT)) + ')' +
+        (oh != null ? ' ・ 範囲外 ' + (oh < 0.1 ? 'なし' : (oh < 10 ? (Math.round(oh * 10) / 10) : Math.round(oh)) + ' 時間') : '') + '</span></div>';
+    }).join('');
+    return '<div class="group"><h2>この期間のまとめ</h2><div class="rows tstats">' + rows + '</div></div>';
+  }
+  function trControls(names) {
+    var seg = TR_RANGES.map(function (r) { return '<button type="button" data-act="trange" data-v="' + r[0] + '" aria-pressed="' + (TR.range === r[0]) + '">' + r[1] + '</button>'; }).join('');
+    var chips = names.map(function (n) { return '<button type="button" class="tchip" data-act="tplace" data-v="' + esc(n) + '" aria-pressed="' + !TR.hide[n] + '"><i class="dot ' + TR_CLS[n] + '"></i>' + esc(n) + '</button>'; }).join('');
+    return '<div class="seg" role="group" aria-label="期間">' + seg + '</div><div class="tchips" role="group" aria-label="表示する場所">' + chips + '</div>';
+  }
+  /* グラフの上でなぞる(タッチ・マウス)。縦のスクロールは邪魔しない */
+  function trMove(e) {
+    var hit = e.target.closest ? e.target.closest('.thit') : null;
+    if (!hit || !CH) return;
+    var svg = hit.ownerSVGElement, rc = svg.getBoundingClientRect();
+    var vx = (e.clientX - rc.left) / rc.width * CH.W;
+    var t = CH.t0 + (vx - CH.L) / CH.pw * (CH.t1 - CH.t0), rows = CH.rows, lo = 0, hi = rows.length - 1, best = -1, bd = 1e18;
+    if (!rows.length) return;
+    while (lo <= hi) { var m = (lo + hi) >> 1; if (rows[m][0] < t) lo = m + 1; else hi = m - 1; }
+    [lo - 1, lo].forEach(function (i) {
+      if (i < 0 || i >= rows.length) return;
+      var ok = CH.names.some(function (n) { return rows[i][TEMP_COL[n]] != null; });
+      var d = Math.abs(rows[i][0] - t);
+      if (ok && d < bd) { bd = d; best = i; }
+    });
+    if (best < 0) return;
+    TR.cur = CH.cur = best; trPaint();
+  }
+  function trPaint() {
+    if (!CH) return;
+    var row = CH.rows[CH.cur], app = document.getElementById('app');
+    var cx = app.querySelector('#tcx'), rd = app.querySelector('#trd');
+    if (!row || !cx) return;
+    var x = CH.X(row[0]).toFixed(1);
+    cx.setAttribute('x1', x); cx.setAttribute('x2', x); cx.setAttribute('visibility', 'visible');
+    app.querySelectorAll('.cd').forEach(function (c) {
+      var v = row[TEMP_COL[c.getAttribute('data-p')]];
+      if (v == null) { c.setAttribute('visibility', 'hidden'); return; }
+      c.setAttribute('cx', x); c.setAttribute('cy', CH.Y(v).toFixed(1)); c.setAttribute('visibility', 'visible');
+    });
+    if (rd) rd.innerHTML = trReadout();
+  }
+  document.addEventListener('pointerdown', trMove);
+  document.addEventListener('pointermove', trMove);
+  new MutationObserver(function () { if (document.querySelector('.tchart .tsvg')) trPaint(); }).observe(document.getElementById('app'), { childList: true });
+
   /* ---------- 画面: 温度 ---------- */
   function viewTemp() {
     var D = S.data, th = D.alerts.thresholds || [];
     var L = tempLatest();
-    var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー'];
-    var statRows = names.map(function (n) {
-      var st = tempStats(n);
-      return '<div><span>' + esc(n) + '</span><span class="muted">' + (st ? g1(st.min) + ' 〜 ' + g1(st.max) + ' ℃ · 平均 ' + g1(st.avg) : '—') + '</span></div>';
-    }).join('');
-    var body = L
-      ? '<div class="group"><h2>直近24時間(最低 〜 最高)</h2><div class="rows">' + statRows + '</div></div>' + (tempStale() ? '<p class="error">温度の更新が止まっています。ESP32 の電源と Wi-Fi を見てください。</p>' : '')
-      : '<div class="card"><div style="font-weight:700">温度の記録はまだありません</div><p class="muted" style="margin-top:4px">ESP32 とセンサーを接続すると、ここに最高・最低が出ます。</p></div>';
+    var names = (th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー']).filter(function (n) { return TEMP_COL[n]; });
+    ensureSeries();
+    var body = L || seriesNow()
+      ? trControls(names) + trendChart(names) + trStatRows(names) + (L && tempStale() ? '<p class="error">温度の更新が止まっています。ESP32 の電源と Wi-Fi を見てください。</p>' : '')
+      : '<div class="card"><div style="font-weight:700">温度の記録はまだありません</div><p class="muted" style="margin-top:4px">ESP32 とセンサーを接続すると、ここに推移のグラフと、最高・最低が出ます。</p></div>';
     return '<main class="screen">' +
       '<div class="head"><div><h1>温度</h1><span class="sub">' + esc(tempSub()) + '</span></div>' + refreshBtn() + '</div>' +
       tempTiles(false) + body +
@@ -1617,12 +1805,16 @@
     if (act === 'pubretry') { e.preventDefault(); S.pub = null; render(true); return; }
     if (act === 'refresh') {
       e.preventDefault();
+      TR.series = {}; TR.cur = null;
       load().then(function () {
         if (S.status === 'ok') showToast('更新しました ' + fmtTime(S.updatedAt));
         else if (S.status === 'offline') showToast('読み込めませんでした。前回のデータを表示しています。');
         else if (S.status === 'error') showToast('読み込めませんでした。');
       });
     }
+    else if (act === 'trange') { e.preventDefault(); TR.range = v; TR.cur = null; render(); }
+    else if (act === 'tplace') { e.preventDefault(); TR.hide[v] = !TR.hide[v]; TR.cur = null; render(); }
+    else if (act === 'tretry') { e.preventDefault(); ensureSeries(true); render(); }
     else if (act === 'tab') { F.tab = v; F.place = ''; F.astate = ''; F.q = ''; F.select = false; if (t.tagName !== 'A') { e.preventDefault(); render(); } else { setTimeout(render, 0); } }
     else if (act === 'place') { F.place = v; render(); }
     else if (act === 'astate') { F.astate = v; render(); }

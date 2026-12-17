@@ -11,6 +11,7 @@
   --muted: #A8A8A8;
   --bar: #1A1A1A;
   --nav-h: 76px;
+  --c1: #009095; --c2: #7B9BCB; --c3: #D9A441;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -21,6 +22,7 @@
   --text: #1A1A1A;
   --muted: #4D4D4D;
   --bar: #FAFAFA;
+  --c1: #007A7F; --c2: #4C6FA5; --c3: #B07A14;
   color-scheme: light;
 }
 
@@ -252,3 +254,29 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; }
 .throw3 .btn { grid-column: auto; }
 .fold-body.col { flex-direction: column; flex-wrap: nowrap; gap: 0; display: flex; }
 .fold.sub { margin-top: 6px; border-top: 1px solid var(--line); }
+
+/* 温度の推移グラフ */
+.tchips { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; }
+.tchip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid var(--line); background: none; color: var(--muted); font-size: 13px; }
+.tchip[aria-pressed="true"] { border-color: var(--text); color: var(--text); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; background: var(--c1); }
+.dot.c2 { background: var(--c2); } .dot.c3 { background: var(--c3); }
+.tchart { padding: 12px 10px 10px; margin-bottom: 12px; }
+.tchart-empty { min-height: 120px; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.trd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 0 6px 8px; min-height: 28px; font-size: 13px; }
+.trd .rd { white-space: nowrap; }
+.tsvg { width: 100%; height: auto; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.tsvg .grid { stroke: var(--line); stroke-width: .6; opacity: .8; }
+.tsvg .grid.v { opacity: .4; }
+.tsvg .ax { fill: var(--muted); font-size: 9.5px; }
+.tsvg .ln { fill: none; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; stroke: var(--c1); }
+.tsvg .ln.c2, .tsvg .pt.c2, .tsvg .bl.c2 { stroke: var(--c2); } .tsvg .ln.c3, .tsvg .pt.c3, .tsvg .bl.c3 { stroke: var(--c3); }
+.tsvg .pt { fill: var(--c1); stroke: none; } .tsvg .pt.c2 { fill: var(--c2); } .tsvg .pt.c3 { fill: var(--c3); }
+.tsvg .band { fill: var(--c1); opacity: .12; } .tsvg .band.c2 { fill: var(--c2); } .tsvg .band.c3 { fill: var(--c3); }
+.tsvg .bl { stroke: var(--c1); stroke-width: .9; stroke-dasharray: 3 3; opacity: .8; }
+.tsvg .cx { stroke: var(--muted); stroke-width: .8; }
+.tsvg .cd { fill: var(--c1); stroke: var(--surface); stroke-width: 2; } .tsvg .cd.c2 { fill: var(--c2); } .tsvg .cd.c3 { fill: var(--c3); }
+.tnote { padding: 6px 6px 0; }
+.tstats .tsr { flex-direction: column; align-items: flex-start; gap: 2px; }
+.tstats .tsr > span:last-child { font-size: 12.5px; }
+.tstats .tx { color: var(--text); }
