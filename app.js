@@ -297,9 +297,9 @@
   }
 
   /* ---------- 画面: ホーム ---------- */
-  /* 温度ログ(窓口の temps)。latest = {t: 時刻(ms), area1, area2, cellar}、recent = [[時刻(ms), エリア1, エリア2, セラー], ...](直近24時間) */
-  var TEMP_KEY = { 'エリア1': 'area1', 'エリア2': 'area2', 'セラー': 'cellar' };
-  var TEMP_COL = { 'エリア1': 1, 'エリア2': 2, 'セラー': 3 };
+  /* 温度ログ(窓口の temps)。latest = {t: 時刻(ms), area1, area2, cellar}、recent = [[時刻(ms), エリア1, エリア2, エリア3], ...](直近24時間) */
+  var TEMP_KEY = { 'エリア1': 'area1', 'エリア2': 'area2', 'エリア3': 'cellar' };
+  var TEMP_COL = { 'エリア1': 1, 'エリア2': 2, 'エリア3': 3 };
   function tempLatest() { var T = S.data && S.data.temps; return T && T.latest ? T.latest : null; }
   // 15分ごとの記録が、40分以上ないときは「止まっている」と見なす
   function tempStale() { var L = tempLatest(); return !L || (Date.now() - L.t) > 40 * 60000; }
@@ -318,7 +318,7 @@
   }
   function tempTiles(compact) {
     var th = (S.data && S.data.alerts.thresholds) || [];
-    var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー'];
+    var names = th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'エリア3'];
     var L = tempLatest(), stale = tempStale();
     return '<div class="temp-grid">' + names.map(function (n) {
       var k = TEMP_KEY[n], v = (L && k) ? L[k] : null, note = '';
@@ -819,10 +819,10 @@
   }
 
   /* ---------- 温度の推移グラフ ---------- */
-  /* 窓口の action:'temps' が、期間ごとの系列を返す: {range, t0, t1, step(ms), rows:[[時刻ms, エリア1, エリア2, セラー], ...], stats:{場所:{min,minT,max,maxT,avg,n}}} */
+  /* 窓口の action:'temps' が、期間ごとの系列を返す: {range, t0, t1, step(ms), rows:[[時刻ms, エリア1, エリア2, エリア3], ...], stats:{場所:{min,minT,max,maxT,avg,n}}} */
   var TR = { range: '24h', hide: {}, cur: null, series: {} };
   var TR_RANGES = [['24h', '24時間', 24 * 3600000], ['7d', '7日', 7 * 86400000], ['30d', '30日', 30 * 86400000]];
-  var TR_CLS = { 'エリア1': 'c1', 'エリア2': 'c2', 'セラー': 'c3' };
+  var TR_CLS = { 'エリア1': 'c1', 'エリア2': 'c2', 'エリア3': 'c3' };
   var CH = null; // いま描いているグラフの幾何(ポインターの操作で使う)
   function two(n) { return ('0' + n).slice(-2); }
   function mdhm(t) { var d = new Date(t); return d.getMonth() + 1 + '/' + d.getDate() + ' ' + d.getHours() + ':' + two(d.getMinutes()); }
@@ -1013,7 +1013,7 @@
   function viewTemp() {
     var D = S.data, th = D.alerts.thresholds || [];
     var L = tempLatest();
-    var names = (th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'セラー']).filter(function (n) { return TEMP_COL[n]; });
+    var names = (th.length ? th.map(function (t) { return t.place; }) : ['エリア1', 'エリア2', 'エリア3']).filter(function (n) { return TEMP_COL[n]; });
     ensureSeries();
     var body = L || seriesNow()
       ? trControls(names) + trendChart(names) + trStatRows(names) + (L && tempStale() ? '<p class="error">温度の更新が止まっています。ESP32 の電源と Wi-Fi を見てください。</p>' : '')
