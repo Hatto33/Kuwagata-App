@@ -656,7 +656,7 @@
       '<div><h1 class="id-title">' + esc(l.id) + '</h1><div class="chips" style="margin-top:8px">' + chips + '</div></div>' +
       qa + '<details class="card" open><summary>個体情報' + I.down + '</summary>' + info + '</details>' +
       '<section class="card"><div class="small muted">いまの置き場所</div><div style="font-size:16px;font-weight:700">' + esc(l.place || '—') + '</div>' +
-      '<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="small muted">積算温度</div><div class="muted">センサーを接続すると、ここに出ます。</div></div></section>' +
+      '<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px"><div class="small muted">積算温度</div>' + accumHtml(l.id) + '</div></section>' +
       '<section class="card"><div class="section-title"><b>体重の推移</b><span class="small muted">' + (latest ? '最新 <b style="color:var(--text)">' + g1(latest.weight) + ' g</b>' + (diff != null ? ' · 前回比 <b style="color:var(--text)">' + (diff >= 0 ? '+' : '') + g1(diff) + ' g</b>' : '') : '') + '</span></div>' + weightChart(rows) + '</section>' +
       '<section class="card"><div class="section-title"><b>交換ログ</b><span class="small muted">現在 ' + esc(l.bottle || '—') + '</span></div>' +
       (rows.length ? '<table class="logtable"><thead><tr><th>日付</th><th>菌糸ビン</th><th class="w">体重</th>' + (canEditEx ? '<th></th>' : '') + '</tr></thead><tbody>' + logRows + '</tbody></table>' : '<p class="small muted">記録はまだありません。</p>') + '</section>' +
@@ -834,7 +834,7 @@
   function trSpan() { for (var i = 0; i < TR_RANGES.length; i++) if (TR_RANGES[i][0] === TR.range) return TR_RANGES[i][2]; return 86400000; }
   function ensureSeries(force) {
     var key = TR.range, cur = TR.series[key];
-    if (!force && cur && (cur.status === 'loading' || cur.status === 'loading2' || cur.status === 'err' || cur.status === 'nokey' || cur.status === 'none' || (cur.status === 'ok' && Date.now() - cur.at < 5 * 60000))) return;
+    if (!force && cur && (cur.status === 'loading' || cur.status === 'loading2' || cur.status === 'err' || cur.status === 'nokey' || cur.status === 'none' || (cur.status === 'ok' && Date.now() - cur.at < 60000))) return;
     var url = endpointUrl(), k = store.get(LS.key);
     if (!url || !k) return;
     var prev = cur && cur.status === 'ok' ? cur : null;
@@ -1028,6 +1028,41 @@
       '<div class="group"><h2>通知のしきい値(シートの設定)</h2><div class="rows">' +
       (th.length ? th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') : '<div><span class="muted">設定がありません</span></div>') +
       '</div></div></main>' + nav('temp');
+  }
+
+  /* ---------- 積算温度(幼虫ごと。窓口の action:'accum') ---------- */
+  var ACC = {};   // 幼虫ID → {status:'loading'|'ok'|'none'|'err', at, d}
+  function ensureAccum(id) {
+    var cur = ACC[id];
+    if (cur && (cur.status === 'loading' || cur.status === 'none' || cur.status === 'err' || (cur.status === 'ok' && Date.now() - cur.at < 10 * 60000))) return;
+    var url = endpointUrl(), k = store.get(LS.key);
+    if (!url || !k) return;
+    ACC[id] = { status: 'loading' };
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ user: store.get(LS.user) || '', key: k, action: 'accum', id: id }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok && d.accum && d.accum.found) ACC[id] = { status: d.accum.none ? 'none' : 'ok', at: Date.now(), d: d.accum };
+        else if (d && d.ok) ACC[id] = { status: 'none', d: { none: '' } };
+        else ACC[id] = { status: 'err' };
+      }).catch(function () { ACC[id] = { status: 'err' }; })
+      .then(function () { var r = route(); if (r[0] === 'larva' && r[1] === id) render(); });
+  }
+  function accumHtml(id) {
+    if (!S.data || !S.data.temps) return '<div class="muted">センサーを接続すると、ここに出ます。</div>';
+    ensureAccum(id);
+    var e = ACC[id];
+    if (!e || e.status === 'loading') return '<div class="muted">計算しています…</div>';
+    if (e.status === 'err') return '<div class="muted">読み込めませんでした。</div><button type="button" class="btn" data-act="accretry" data-id="' + esc(id) + '" style="margin-top:8px">もう一度</button>';
+    var d = e.d || {};
+    if (e.status === 'none') return '<div class="muted">' + esc(d.none || 'この個体は、計算の対象ではありません。') + '</div>';
+    var p = function (n) { return Math.round(n).toLocaleString('ja-JP'); };
+    var rows = (d.byPlace || []).map(function (b) {
+      return '<div><span>' + esc(b.place) + '</span><span class="muted">' + b.days + ' 日 · ' + p(b.sum) + ' ℃日</span></div>';
+    }).join('');
+    return '<div style="display:flex;align-items:baseline;gap:6px"><b style="font-size:26px">' + p(d.total) + '</b><span class="muted">℃日</span>' +
+      '<span class="small muted" style="margin-left:auto">' + esc(d.from) + ' 〜 ' + esc(d.to) + '(' + d.days + ' 日)</span></div>' +
+      '<div class="small" style="margin-top:6px">実測 ' + p(d.measured) + ' ℃日(' + d.mDays + ' 日)' + (d.eDays ? ' ・ 推定 ' + p(d.estimated) + ' ℃日(' + d.eDays + ' 日)' : '') + '</div>' +
+      (d.eDays ? '<p class="small muted" style="margin-top:4px">推定は、温度の記録がない日を、仮に ' + g1(d.assumed) + ' ℃として数えたものです(推測)。</p>' : '') +
+      (rows ? '<div class="rows" style="margin-top:8px">' + rows + '</div>' : '');
   }
 
   /* ---------- 画面: QR を読む ---------- */
@@ -1889,13 +1924,14 @@
     if (act === 'pubretry') { e.preventDefault(); S.pub = null; render(true); return; }
     if (act === 'refresh') {
       e.preventDefault();
-      TR.series = {}; TR.cur = null;
+      TR.series = {}; TR.cur = null; ACC = {};
       load().then(function () {
         if (S.status === 'ok') showToast('更新しました ' + fmtTime(S.updatedAt));
         else if (S.status === 'offline') showToast('読み込めませんでした。前回のデータを表示しています。');
         else if (S.status === 'error') showToast('読み込めませんでした。');
       });
     }
+    else if (act === 'accretry') { e.preventDefault(); delete ACC[t.getAttribute('data-id')]; render(true); }
     else if (act === 'goscan') { e.preventDefault(); location.hash = '#/scan'; }
     else if (act === 'scanid') { e.preventDefault(); var si = document.getElementById('scanid'); if (!si || !scanGo(si.value)) scanMsg('ID を確かめてください(英数字とハイフン)。', true); }
     else if (act === 'trange') { e.preventDefault(); TR.range = v; TR.cur = null; render(); }
@@ -1988,10 +2024,18 @@
   var loadingNow = false;
   function resumeLoad() {
     if (loadingNow || S.status === 'nokey' || !S.data || !endpointUrl() || !store.get(LS.key)) return;
-    if (S.updatedAt && Date.now() - S.updatedAt.getTime() < 180000 && !S.fromCache) return;
+    if (S.updatedAt && Date.now() - S.updatedAt.getTime() < 20000 && !S.fromCache) return;
     loadingNow = true;
+    TR.series = {}; TR.cur = null; ACC = {};
     load().then(function () { loadingNow = false; }, function () { loadingNow = false; });
   }
+  /* 開いたままのホーム・温度の画面は、2分ごとに自動で読み直す(温度の記録は15分ごとに増える) */
+  setInterval(function () {
+    var r = route();
+    if (document.visibilityState !== 'visible' || (r[0] && r[0] !== 'temp')) return;
+    if (!S.updatedAt || Date.now() - S.updatedAt.getTime() < 110000) return;
+    resumeLoad();
+  }, 30000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') resumeLoad(); else scanStop(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) resumeLoad(); });
 
