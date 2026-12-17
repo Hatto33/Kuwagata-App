@@ -212,11 +212,15 @@
     if (!url || !key) { S.status = 'nokey'; render(); return Promise.resolve(); }
     S.status = S.data ? S.status : 'loading';
     render();
+    // 電波が切れたときに、読み込みが終わらないまま止まらないよう、30秒で打ち切る
+    var ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ac ? setTimeout(function () { try { ac.abort(); } catch (e) {} }, 30000) : null;
     return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'read' })
-    }).then(function (r) { return r.json(); }).then(function (d) {
+      body: JSON.stringify({ user: store.get(LS.user) || '', key: key, action: 'read' }),
+      signal: ac ? ac.signal : undefined
+    }).then(function (r) { if (timer) clearTimeout(timer); return r.json(); }).then(function (d) {
       if (!d || !d.ok) {
         if (d && d.error === 'unauthorized') {
           store.del(LS.key); store.del(LS.cache);
@@ -306,7 +310,8 @@
   var TEMP_COL = { 'エリア1': 1, 'エリア2': 2, 'エリア3': 3 };
   function tempLatest() { var T = S.data && S.data.temps; return T && T.latest ? T.latest : null; }
   // 15分ごとの記録が、40分以上ないときは「止まっている」と見なす
-  function tempStale() { var L = tempLatest(); return !L || (Date.now() - L.t) > 40 * 60000; }
+  // 「止まっている」かは、アプリが読み込んだ時刻を基準に見る(読み込みが古いだけで警告を出さない)
+  function tempStale() { var L = tempLatest(); var ref = S.updatedAt ? S.updatedAt.getTime() : Date.now(); return !L || (ref - L.t) > 40 * 60000; }
   function tempStats(place) {
     var T = S.data && S.data.temps, c = TEMP_COL[place];
     if (!T || !T.recent || !c) return null;
@@ -2021,11 +2026,13 @@
   window.addEventListener('hashchange', function () { render(true); });
 
   /* アプリに戻ったとき、前回の読み込みから3分以上たっていれば、静かに読み直す(入力中の画面は作り直さない) */
-  var loadingNow = false;
+  var loadingNow = false, loadingSince = 0;
   function resumeLoad() {
-    if (loadingNow || S.status === 'nokey' || !S.data || !endpointUrl() || !store.get(LS.key)) return;
+    // 読み込み中のまま40秒たったら、止まったものと見て、もう一度読む
+    if (loadingNow && Date.now() - loadingSince < 40000) return;
+    if (S.status === 'nokey' || !S.data || !endpointUrl() || !store.get(LS.key)) return;
     if (S.updatedAt && Date.now() - S.updatedAt.getTime() < 20000 && !S.fromCache) return;
-    loadingNow = true;
+    loadingNow = true; loadingSince = Date.now();
     TR.series = {}; TR.cur = null; ACC = {};
     load().then(function () { loadingNow = false; }, function () { loadingNow = false; });
   }

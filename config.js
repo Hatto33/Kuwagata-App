@@ -11,5 +11,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.21.1 (温度グラフの色を変更)'
+  APP_VERSION: '0.21.2 (読み込みが止まったままにならないよう修正)'
 };
