@@ -11,7 +11,7 @@
   --muted: #A8A8A8;
   --bar: #1A1A1A;
   --nav-h: 76px;
-  --c1: #009095; --c2: #7B9BCB; --c3: #D9A441;
+  --c1: #009095; --c2: #9F8B00; --c3: #7B9BCB;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -22,7 +22,7 @@
   --text: #1A1A1A;
   --muted: #4D4D4D;
   --bar: #FAFAFA;
-  --c1: #007A7F; --c2: #4C6FA5; --c3: #B07A14;
+  --c1: #009095; --c2: #9F8B00; --c3: #4C6FA5;
   color-scheme: light;
 }
 
