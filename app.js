@@ -52,6 +52,7 @@
   function link(path, id) { return '#/' + path + '/' + encodeURIComponent(id); }
 
   var I = {
+    scan: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 12h8"/></svg>',
     sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>',
     moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg>',
     refresh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg>',
@@ -264,6 +265,9 @@
     var p = function (n) { return ('0' + n).slice(-2); };
     return p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
+  function scanBtn() {
+    return '<button class="icon-btn" data-act="goscan" aria-label="QR を読む">' + I.scan + '</button>';
+  }
   function refreshBtn() {
     return '<button class="icon-btn" data-act="refresh" aria-label="読み込み直す">' + I.refresh + '</button>';
   }
@@ -409,7 +413,7 @@
     var waiting = D.sets.filter(function (x) { var r = splitDue(x); return r && r.days <= 0; }).length;
 
     return '<main class="screen">' +
-      '<div class="head"><div><span class="sub">' + esc(dateText) + ' · ' + esc(tempSub()) + '</span><h1>クワガタ管理</h1></div>' + refreshBtn() + '</div>' +
+      '<div class="head"><div><span class="sub">' + esc(dateText) + ' · ' + esc(tempSub()) + '</span><h1>クワガタ管理</h1></div>' + '<div class="headbtns">' + scanBtn() + refreshBtn() + '</div>' + '</div>' +
       notice() + digestCard(D.digest) +
       '<div><div class="section-title"><b>いまの温度</b><span class="small muted">' + (tempLatest() ? esc(fmtTime(new Date(tempLatest().t))) : 'センサー接続後に表示') + '</span></div>' + tempTiles(true) + '</div>' +
       dueCard +
@@ -566,7 +570,7 @@
 
     var selOn = F.select && F.tab === 'larva';
     return '<main class="screen' + (selOn ? ' has-bar' : '') + '">' +
-      '<div class="head"><div><h1>一覧</h1><span class="sub">幼虫 ' + D.larvae.filter(isActiveLarva).length + ' / 成虫 ' + D.adults.length + ' / 産卵セット ' + D.sets.length + '</span></div>' + refreshBtn() + '</div>' +
+      '<div class="head"><div><h1>一覧</h1><span class="sub">幼虫 ' + D.larvae.filter(isActiveLarva).length + ' / 成虫 ' + D.adults.length + ' / 産卵セット ' + D.sets.length + '</span></div>' + '<div class="headbtns">' + scanBtn() + refreshBtn() + '</div>' + '</div>' +
       notice() +
       '<div class="seg" role="group" aria-label="種類">' + tabBtn('larva', '幼虫') + tabBtn('adult', '成虫') + tabBtn('set', '産卵セット') + '</div>' +
       spPills + pills + tools +
@@ -1024,6 +1028,82 @@
       '<div class="group"><h2>通知のしきい値(シートの設定)</h2><div class="rows">' +
       (th.length ? th.map(function (t) { return '<div><span>' + esc(t.place) + '</span><span class="muted">' + g1(t.lower) + ' 〜 ' + g1(t.upper) + ' ℃</span></div>'; }).join('') : '<div><span class="muted">設定がありません</span></div>') +
       '</div></div></main>' + nav('temp');
+  }
+
+  /* ---------- 画面: QR を読む ---------- */
+  /* QR の中身は、アプリの URL(?u=ユーザーID&id=ボトルID)、または ID だけ(古いラベル) */
+  function qrRoute(u, id) {
+    var me = (store.get(LS.user) || '').trim().toLowerCase();
+    if (u && !(store.get(LS.key) && me === u.trim().toLowerCase())) return '#/pub/' + encodeURIComponent(u.trim()) + '/' + encodeURIComponent(id);
+    return '#/item/' + encodeURIComponent(id);
+  }
+  var SC = { on: false, stream: null, raf: 0, jq: false, canvas: null };
+  function scanMsg(t, bad) { var m = document.getElementById('scanmsg'); if (m) { m.textContent = t; m.className = bad ? 'error' : 'hint'; } }
+  function scanStop() {
+    SC.on = false;
+    if (SC.raf) { cancelAnimationFrame(SC.raf); SC.raf = 0; }
+    if (SC.stream) { try { SC.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 無視 */ } SC.stream = null; }
+  }
+  function scanGo(text) {
+    text = String(text || '').trim();
+    var u = '', id = '';
+    try { var url = new URL(text); id = url.searchParams.get('id') || ''; u = url.searchParams.get('u') || ''; } catch (e) { id = text; }
+    if (!/^[A-Za-z0-9._-]{2,60}$/.test(id) || (u && !/^[A-Za-z0-9._-]{1,60}$/.test(u))) return false;
+    scanStop();
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { /* 無視 */ }
+    location.hash = qrRoute(u, id);
+    return true;
+  }
+  function loadJsQR(cb) {
+    if (window.jsQR) { cb(true); return; }
+    var sc = document.createElement('script');
+    sc.src = 'vendor/jsQR.min.js';
+    sc.onload = function () { cb(!!window.jsQR); };
+    sc.onerror = function () { cb(false); };
+    document.head.appendChild(sc);
+  }
+  function scanStart() {
+    if (SC.on) return;
+    var v = document.getElementById('scanv');
+    if (!v) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanMsg('このブラウザではカメラが使えません。下に ID を入れてください。', true); return; }
+    SC.on = true;
+    scanMsg('カメラを起動しています…');
+    loadJsQR(function (ok) {
+      if (!SC.on) return;
+      if (!ok) { SC.on = false; scanMsg('読み取りの部品を読み込めませんでした。通信を確かめてください。下に ID を入れても開けます。', true); return; }
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (stream) {
+        var vv = document.getElementById('scanv');
+        if (!SC.on || !vv) { stream.getTracks().forEach(function (t) { t.stop(); }); SC.on = false; return; }
+        SC.stream = stream;
+        vv.srcObject = stream;
+        vv.setAttribute('playsinline', '');
+        var pl = vv.play(); if (pl && pl.catch) pl.catch(function () { /* 無視 */ });
+        scanMsg('ラベルの QR を、枠に入れてください。');
+        var cv = SC.canvas || (SC.canvas = document.createElement('canvas')), cx = cv.getContext('2d', { willReadFrequently: true }), n = 0;
+        (function tick() {
+          if (!SC.on) return;
+          SC.raf = requestAnimationFrame(tick);
+          if ((n++ % 3) !== 0 || vv.readyState < 2 || !vv.videoWidth) return;
+          var sc = Math.min(1, 720 / vv.videoWidth);
+          cv.width = Math.round(vv.videoWidth * sc); cv.height = Math.round(vv.videoHeight * sc);
+          cx.drawImage(vv, 0, 0, cv.width, cv.height);
+          var im = cx.getImageData(0, 0, cv.width, cv.height), code = window.jsQR(im.data, im.width, im.height, { inversionAttempts: 'dontInvert' });
+          if (code && code.data && !scanGo(code.data)) scanMsg('この QR は、クワガタ管理のラベルではないようです。', true);
+        })();
+      }).catch(function (err) {
+        SC.on = false;
+        scanMsg(err && err.name === 'NotAllowedError' ? 'カメラが許可されていません。iPhone の「設定」で、このアプリのカメラを許可してください。下に ID を入れても開けます。' : 'カメラを開けませんでした。下に ID を入れても開けます。', true);
+      });
+    });
+  }
+  function viewScan() {
+    return '<main class="screen">' + backBar('#/', 'QR を読む') +
+      '<div class="scanbox"><video id="scanv" playsinline muted autoplay></video><div class="scanframe"></div></div>' +
+      '<p class="hint" id="scanmsg">カメラを起動しています…</p>' +
+      '<div class="group"><h2>ID を入れて開く</h2><div class="card" style="display:flex;gap:8px">' +
+      '<input id="scanid" placeholder="例 MT-NE1-26-01" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="60">' +
+      '<button type="button" class="btn" data-act="scanid" style="width:auto;white-space:nowrap">開く</button></div></div></main>' + nav('home');
   }
 
   /* ---------- 画面: 設定 ---------- */
@@ -1760,6 +1840,8 @@
   function render(force) {
     var app = document.getElementById('app');
     var r = route(), html, navKey = r[0] || 'home';
+    if (r[0] !== 'scan') scanStop();
+    else if (SC.on && force !== true && app.querySelector('#scanv')) return;
     // 入力中の記録画面は、バックグラウンドの読み込み完了では作り直さない(入力が消えるため)
     if (force !== true && S.data && ((r[0] === 'rec' && r[1]) || r[0] === 'new' || r[0] === 'edit') && app.querySelector('form[data-form]')) return;
     // 個体の画面は、状態の選択を変えかけているときだけ、作り直さない
@@ -1771,6 +1853,7 @@
       html = viewPub(pu, pid);
     }
     else if (S.status === 'nokey') html = viewLogin();
+    else if (r[0] === 'scan') html = viewScan();
     else if (!S.data) html = S.status === 'error' ? viewError() : viewLoading();
     else if (r[0] === 'item') {
       var id = (r[1] || '').toLowerCase(), D = S.data, to = null;
@@ -1793,6 +1876,7 @@
     else html = viewHome();
 
     app.innerHTML = html;
+    if (r[0] === 'scan') setTimeout(scanStart, 0);
     var key = navKey + '/' + (r[1] || '');
     if (key !== lastKey) { window.scrollTo(0, 0); lastKey = key; S.reqId = null; }
   }
@@ -1812,6 +1896,8 @@
         else if (S.status === 'error') showToast('読み込めませんでした。');
       });
     }
+    else if (act === 'goscan') { e.preventDefault(); location.hash = '#/scan'; }
+    else if (act === 'scanid') { e.preventDefault(); var si = document.getElementById('scanid'); if (!si || !scanGo(si.value)) scanMsg('ID を確かめてください(英数字とハイフン)。', true); }
     else if (act === 'trange') { e.preventDefault(); TR.range = v; TR.cur = null; render(); }
     else if (act === 'tplace') { e.preventDefault(); TR.hide[v] = !TR.hide[v]; TR.cur = null; render(); }
     else if (act === 'tretry') { e.preventDefault(); ensureSeries(true); render(); }
@@ -1906,7 +1992,7 @@
     loadingNow = true;
     load().then(function () { loadingNow = false; }, function () { loadingNow = false; });
   }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') resumeLoad(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') resumeLoad(); else scanStop(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) resumeLoad(); });
 
   /* ---------- 起動 ---------- */
@@ -1918,8 +2004,7 @@
         history.replaceState(null, '', location.pathname);
         // QR に ユーザーID(u)があって、ログイン中の ID と違う(または未ログイン)ときは、誰でも見られる概要を出す。自分のボトルなら、これまでどおり。
         var me = (store.get(LS.user) || '').trim().toLowerCase();
-        if (qu && !(store.get(LS.key) && me === qu.trim().toLowerCase())) location.hash = '#/pub/' + encodeURIComponent(qu.trim()) + '/' + encodeURIComponent(qid);
-        else location.hash = '#/item/' + encodeURIComponent(qid);
+        location.hash = qrRoute(qu || '', qid);
       }
     } catch (e) { /* 無視 */ }
 

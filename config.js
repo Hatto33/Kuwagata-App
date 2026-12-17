@@ -11,5 +11,5 @@ window.KUWAGATA_CONFIG = {
   // 成虫として数える状態
   ACTIVE_ADULT_STATES: ['生存', '親種'],
   // 画面に出す名前
-  APP_VERSION: '0.19.1 (セラーをエリア3に変更)'
+  APP_VERSION: '0.20.0 (アプリで QR を読む)'
 };

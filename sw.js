@@ -1,8 +1,8 @@
 // アプリの外側(画面の部品)だけをキャッシュする。
 // 飼育データ(Apps Script への通信)は、ここでは扱わない。
-const CACHE = 'kuwagata-shell-v21';
+const CACHE = 'kuwagata-shell-v22';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+  'vendor/jsQR.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
